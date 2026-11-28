@@ -34,6 +34,7 @@ export default function Home() {
               <a href="#transparencia">Transparência</a>
             </nav>
             <button id="home-report" className="fa-link-button" type="button" onClick={() => navigate("/denunciar")}>Fazer denúncia</button>
+            <Link id="home-login" className="fa-login" to="/painel">Login</Link>
           </div>
         </header>
 
