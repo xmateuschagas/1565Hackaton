@@ -7,7 +7,7 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
   const [aviso, setAviso] = useState("");
   const etapa = {
     processando: ["Recebido", "A ouvidoria está analisando o relato."],
-    aguardando_gestor: ["Aguardando revisão", "A equipe gestora vai revisar o encaminhamento."],
+    aguardando_gestor: ["Aguardando revisão", "A equipe da ouvidoria vai revisar o encaminhamento."],
     encaminhada: ["Encaminhado", "Consulte este protocolo para acompanhar novas atualizações."],
     erro: ["Triagem indisponível", "Consulte novamente pelo protocolo para acompanhar o atendimento."],
   }[d.status];

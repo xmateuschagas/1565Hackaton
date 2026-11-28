@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import ConsultaModal from "../components/ConsultaModal";
-import { auth } from "../services/api";
 import "../styles/landing.css";
 
 function canalWhatsApp(value: string | undefined) {
@@ -19,7 +18,6 @@ const whatsapp = canalWhatsApp(import.meta.env.VITE_WHATSAPP_URL);
 export default function Home() {
   const [consulta, setConsulta] = useState<"protocolo" | "selo" | null>(null);
   const navigate = useNavigate();
-  const abrirGestor = () => navigate(auth.logado() ? "/painel" : "/denunciar?login=1");
   return (
     <>
       {/* landing:start */}
@@ -35,7 +33,7 @@ export default function Home() {
               <a href="#como-funciona">Como funciona</a>
               <a href="#transparencia">Transparência</a>
             </nav>
-            <button id="home-manager" className="fa-link-button" type="button" onClick={abrirGestor}>Área do gestor</button>
+            <button id="home-report" className="fa-link-button" type="button" onClick={() => navigate("/denunciar")}>Fazer denúncia</button>
           </div>
         </header>
 
@@ -128,23 +126,6 @@ export default function Home() {
             </div>
           </section>
 
-          <section className="fa-section fa-manager-section" aria-labelledby="fa-manager-title">
-            <div className="fa-wrap fa-manager-grid">
-              <div>
-                <h2 id="fa-manager-title">Veja o que precisa de atenção primeiro.</h2>
-                <p>Acompanhe os relatos, confira a triagem e revise os encaminhamentos. Quando um caso exige atenção urgente, o sistema sinaliza para a equipe gestora.</p>
-                <button id="home-manager-panel" className="fa-button fa-button-paper" type="button" onClick={abrirGestor}>Acessar painel do gestor</button>
-              </div>
-              <aside className="fa-queue" aria-label="Exemplo de fila do gestor">
-                <div className="fa-ticket-header"><span>Fila de atendimento</span><span>Exemplo</span></div>
-                <div className="fa-queue-body">
-                  <span className="fa-status fa-status-urgent">Requer atenção imediata</span>
-                  <h3>Buraco junto ao ponto de ônibus</h3>
-                  <dl><div><dt>Situação</dt><dd>Aguardando revisão</dd></div><div><dt>Próximo responsável</dt><dd>Equipe gestora</dd></div></dl>
-                </div>
-              </aside>
-            </div>
-          </section>
         </main>
 
         <footer className="fa-footer">
@@ -154,7 +135,6 @@ export default function Home() {
               <a href="#privacidade">Privacidade</a>
               <a href="#acessibilidade">Acessibilidade</a>
               <button id="footer-lookup" className="fa-link-button" type="button" onClick={() => setConsulta("protocolo")}>Consultar protocolo</button>
-              <button id="footer-manager" className="fa-link-button" type="button" onClick={abrirGestor}>Área do gestor</button>
             </nav>
             <div id="acessibilidade" className="fa-accessibility">
               <h2>Acessibilidade</h2>
