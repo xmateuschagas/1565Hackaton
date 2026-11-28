@@ -1,4 +1,4 @@
-# Deploy em Docker Swarm atrás do Traefik (volume próprio, isolado de qualquer outro serviço):
+# Deploy em Docker Swarm atrás do Traefik (volumes próprios, isolados de qualquer outro serviço):
 #   DOMAIN=falaai.exemplo.com.br docker stack deploy -c docker-stack.yml falaai
 services:
   app:
@@ -6,17 +6,33 @@ services:
     env_file: .env
     volumes:
       - falaai_dados:/app/dados
-    networks: [traefik-public]
+    networks: [traefik-public, interna]
     deploy:
       replicas: 1
+      endpoint_mode: dnsrr
       labels:
         traefik.enable: "true"
         traefik.http.routers.ouvidoria.rule: Host(`${DOMAIN}`)
         traefik.http.routers.ouvidoria.entrypoints: websecure
         traefik.http.routers.ouvidoria.tls.certresolver: cfresolver
         traefik.http.services.ouvidoria.loadbalancer.server.port: "8000"
+
+  # Conector WhatsApp (WAHA). Sem porta pública: só o app fala com ele pela rede interna.
+  waha:
+    image: devlikeapro/waha:latest
+    env_file: waha.env
+    volumes:
+      - falaai_waha:/app/.sessions
+    networks: [interna]
+    deploy:
+      replicas: 1
+      endpoint_mode: dnsrr   # resolve direto no container (o VIP do Swarm não roteia nesta rede)
+
 volumes:
   falaai_dados:
+  falaai_waha:
 networks:
   traefik-public:
     external: true
+  interna:
+    driver: overlay

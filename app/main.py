@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import atendente, db, geo, orquestrador, registro, sentinela, triagem
+from . import atendente, db, geo, orquestrador, registro, sentinela, triagem, whatsapp_waha
 from .security_integrity import (checar_credenciais, checar_segredo_webhook, criar_token_gestor,
                                  validar_token_gestor)
 
@@ -318,6 +318,15 @@ def decidir_alerta(aid: int, dec: DecisaoAlerta, g: str = Depends(exigir_gestor)
     a = db.decidir_alerta(aid, "reconhecido" if dec.acao == "reconhecer" else "descartado", quem, dec.nota)
     db.log(None, f"Gestor ({quem})", f"alerta_{a['status']}", {"alerta_id": aid, "nota": dec.nota})
     return a
+
+
+@app.post("/api/webhooks/waha")
+async def webhook_waha(evento: dict, segredo: str = ""):
+    """Eventos do conector WAHA (rede interna). Responde na hora e processa em segundo plano."""
+    if not checar_segredo_webhook(segredo):
+        raise HTTPException(401, "Segredo do webhook inválido")
+    whatsapp_waha.receber(evento)
+    return {"ok": True}
 
 
 # ---------------- SPA (React) ----------------
