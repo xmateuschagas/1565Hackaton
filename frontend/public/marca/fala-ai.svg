@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 207 56"
+     role="img" aria-labelledby="falaai-horizontal-title">
+  <title id="falaai-horizontal-title">Fala Aí</title>
+  <g fill="none" stroke="#213B35" stroke-width="3.8"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M43 10H11v29h9v8l10-8h13"/>
+    <path d="M21 20h25M21 29h19"/>
+  </g>
+  <g fill="none" stroke="#213B35" stroke-width="3.6"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M67 43V14h18M67 27h15"/>
+    <path d="M109 43V31c0-5-3-8-8-8-4 0-7 1-9 3
+             M109 33h-8c-5 0-8 2-8 5s3 5 7 5c4 0 7-2 9-4"/>
+    <path d="M119 13v26c0 3 1 4 4 4h2"/>
+    <path d="M148 43V31c0-5-3-8-8-8-4 0-7 1-9 3
+             M148 33h-8c-5 0-8 2-8 5s3 5 7 5c4 0 7-2 9-4"/>
+    <path d="M159 43l12-29 12 29M164 33h14"/>
+    <path d="M193 24v19"/>
+  </g>
+  <path d="M192 18l7-6" fill="none" stroke="#9E392A"
+        stroke-width="3.6" stroke-linecap="round"/>
+</svg>

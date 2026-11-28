@@ -106,10 +106,10 @@ export default function PainelGestor() {
   function sair() { auth.sair(); nav("/"); }
 
   return (
-    <div className="min-h-[100dvh] bg-slate-100">
+    <div className="min-h-[100dvh] bg-papel">
       <header className="sticky top-0 z-10 bg-navy-900 text-white shadow">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-teal-500 font-black text-navy-900">FA</div>
+          <img src="/marca/fala-ai-icone.svg" width="36" height="36" alt="" />
           <div className="flex-1">
             <h1 className="font-bold leading-tight">Painel do Gestor</h1>
             <p className="text-xs text-slate-300">{perfil.nome ? `${perfil.nome}${perfil.cargo ? " · " + perfil.cargo : ""}` : auth.usuario()}</p>

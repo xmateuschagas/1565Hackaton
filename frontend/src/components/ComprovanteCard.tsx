@@ -4,19 +4,39 @@ import { BadgeUrgencia, SeloIntegridade } from "./Selos";
 
 export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: () => void }) {
   const i = d.integridade;
+  const [aviso, setAviso] = useState("");
+  const etapa = {
+    processando: ["Recebido", "A ouvidoria está analisando o relato."],
+    aguardando_gestor: ["Aguardando revisão", "A equipe gestora vai revisar o encaminhamento."],
+    encaminhada: ["Encaminhado", "Consulte este protocolo para acompanhar novas atualizações."],
+    erro: ["Triagem indisponível", "Consulte novamente pelo protocolo para acompanhar o atendimento."],
+  }[d.status];
+  const passosComData = d.linha_do_tempo?.filter((passo) => passo.quando) ?? [];
+  const ultimaData = passosComData[passosComData.length - 1]?.quando;
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(d.protocolo);
+      setAviso("Protocolo copiado.");
+    } catch {
+      setAviso("Selecione e copie o número exibido acima.");
+    }
+  }
+
   return (
-    <div className="w-full max-w-md rounded-2xl border-2 border-dashed border-teal-600 bg-teal-50 p-4 shadow-sm">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">Comprovante digital</div>
-      <div className="mt-1 flex flex-wrap items-center gap-2">
-        <span className="text-xl font-bold text-navy-900">{d.protocolo}</span>
+    <div className="fa-ticket w-full max-w-xl">
+      <div className="fa-ticket-header"><span>Comprovante de atendimento</span><span>{etapa[0]}</span></div>
+      <div className="fa-ticket-body">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="fa-protocolo">{d.protocolo}</span>
         <BadgeUrgencia u={d.nivel_urgencia} />
+        <button type="button" className="fa-button fa-button-outline" onClick={copiar}>Copiar protocolo</button>
       </div>
-      <div className="mt-2 text-sm text-slate-700">Código de verificação</div>
-      <div className="font-mono text-lg font-bold tracking-wider text-navy-900">{i?.codigo_verificacao}</div>
-      <div className="mt-1"><SeloIntegridade i={i} /></div>
-      <dl className="mt-3 space-y-1 text-sm">
+      {aviso && <p className="mt-2 text-secundario" role="status">{aviso}</p>}
+      <p className="fa-ticket-next"><strong>Próximo passo</strong><br />{etapa[1]}</p>
+      {ultimaData && <p className="mt-2 text-secundario">Última atualização {hora(ultimaData)}</p>}
+      <dl className="mt-3 space-y-1">
         <div><dt className="inline font-semibold">Secretaria: </dt><dd className="inline">{d.esfera_final_roteada ?? "em definição"}</dd></div>
-        <div><dt className="inline font-semibold">Status: </dt><dd className="inline">{d.status === "aguardando_gestor" ? "em análise prioritária" : d.status === "encaminhada" ? "encaminhada à secretaria" : d.status}</dd></div>
         {d.sintese_fatos && <div><dt className="inline font-semibold">Fatos: </dt><dd className="inline">{d.sintese_fatos}</dd></div>}
       </dl>
       {d.encaminhamento_externo && d.orientacao_externa && (
@@ -26,7 +46,7 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
           {d.orientacao_externa.includes("ATENÇÃO:") && <p className="mt-2 font-semibold">⚡ {d.orientacao_externa.split("ATENÇÃO:")[1].trim()}</p>}
         </div>
       )}
-      {d.esfera_final_roteada && !d.encaminhamento_externo && (
+      {d.status === "encaminhada" && d.esfera_final_roteada && !d.encaminhamento_externo && (
         <div className="mt-3 rounded-lg border border-teal-200 bg-white p-3 text-sm text-teal-900">
           📨 Encaminhamos sua denúncia para a secretaria de <b>{d.esfera_final_roteada}</b>, que é a responsável por esse tipo de caso.
         </div>
@@ -36,12 +56,20 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
         <p className="mt-2 text-sm font-medium text-red-700">⚠️ Se há risco à vida agora, ligue 190 (polícia) ou 192 (SAMU).</p>
       )}
       {d.email_enviado_para && <p className="mt-2 text-sm text-teal-800">📧 Protocolo e resumo enviados para <b>{d.email_enviado_para}</b>. Se não chegar em alguns minutos, confira a caixa de spam ou lixo eletrônico.</p>}
-      <p className="mt-2 break-all text-[11px] text-slate-500">SHA-256: {i?.hash_registro}</p>
+      {i && <details className="fa-detail">
+        <summary>Verificação do selo</summary>
+        <SeloIntegridade i={i} />
+        {i.codigo_verificacao && <p className="fa-protocolo mt-2">{i.codigo_verificacao}</p>}
+        {i.hash_registro && <p className="mt-2 break-all text-secundario">SHA-256 {i.hash_registro}</p>}
+      </details>}
       {onNova && (
-        <button onClick={onNova} className="mt-3 w-full rounded-xl bg-teal-700 py-2 text-sm font-semibold text-white hover:bg-teal-800">
-          Nova denúncia
+        <button onClick={onNova} className="fa-button fa-button-primary mt-3">
+          Registrar outro relato
         </button>
       )}
+      </div>
     </div>
   );
 }
+import { useState } from "react";
+import { hora } from "../services/formato";

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"
+     role="img" aria-labelledby="falaai-icon-title">
+  <title id="falaai-icon-title">Símbolo do Fala Aí</title>
+  <path fill="#213B35" d="M0 0h64v64H0z"/>
+  <g transform="translate(4 3)" fill="none" stroke="#F6F0E5"
+     stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M43 10H11v29h9v8l10-8h13"/>
+    <path d="M21 20h25M21 29h19"/>
+  </g>
+</svg>

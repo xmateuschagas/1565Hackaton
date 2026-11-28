@@ -113,12 +113,12 @@ export default function CidadaoChat() {
   }
 
   return (
-    <div className="flex h-[100dvh] flex-col bg-slate-100">
+    <div className="flex h-[100dvh] flex-col bg-papel">
       <header className="shrink-0 bg-navy-900 text-white shadow">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
           <button onClick={() => nav("/")} aria-label="Voltar para a página inicial" title="Página inicial"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-lg hover:bg-white/20">‹</button>
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-500 text-lg font-black text-navy-900">FA</div>
+          <img src="/marca/fala-ai-icone.svg" width="40" height="40" alt="" />
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-base font-bold leading-tight">Fala Aí · Ouvidoria Inteligente</h1>
             <p className="flex items-center gap-1.5 text-xs text-emerald-300"><span className="h-2 w-2 rounded-full bg-emerald-400" />Agente Online</p>
@@ -174,7 +174,7 @@ export default function CidadaoChat() {
               className="max-h-32 min-h-[44px] flex-1 resize-none rounded-2xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-base outline-none focus:border-teal-600" />
             <AudioRecorder desabilitado={ocupado} onGravado={(f) => enviar(undefined, undefined, f)} />
             <button disabled={ocupado || (!texto.trim() && !foto && !audioAnexo)} aria-label="Enviar"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-700 text-lg text-white hover:bg-teal-800 disabled:opacity-40"><Icone nome="send" /></button>
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-controle bg-terracota text-lg text-superficie hover:bg-terracota-hover disabled:opacity-40"><Icone nome="send" /></button>
           </form>
         </div>
       </footer>

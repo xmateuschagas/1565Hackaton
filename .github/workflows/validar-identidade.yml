@@ -1,0 +1,53 @@
+name: Validar identidade Fala Aí
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validar:
+    if: github.head_ref == 'codex/falaai-identidade'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compilar React
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          grep -Fq "Conte o que aconteceu" dist/assets/*.js
+          test -s dist/marca/fala-ai.svg
+      - name: Subir API de validação e verificar rotas
+        run: |
+          python -m pip install -r requirements.txt
+          mkdir -p app/static
+          cp -R frontend/dist/. app/static/
+          run_dir=$(mktemp -d)
+          DB_PATH="$run_dir/dados.db" UPLOAD_DIR="$run_dir/uploads" python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$run_dir/uvicorn.log" 2>&1 &
+          pid=$!
+          trap 'cat "$run_dir/uvicorn.log"; kill "$pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/api/health
+          curl --fail --silent --show-error http://127.0.0.1:8000/ -o "$run_dir/home.html"
+          grep -Fq '<div id="root">' "$run_dir/home.html"
+          curl --fail --silent --show-error http://127.0.0.1:8000/denunciar -o "$run_dir/denunciar.html"
+          cmp "$run_dir/home.html" "$run_dir/denunciar.html"
+          curl --fail --silent --show-error http://127.0.0.1:8000/painel -o "$run_dir/painel.html"
+          cmp "$run_dir/home.html" "$run_dir/painel.html"
+          curl --fail --silent --show-error http://127.0.0.1:8000/marca/fala-ai.svg -o "$run_dir/marca.svg"
+          cmp frontend/dist/marca/fala-ai.svg "$run_dir/marca.svg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: falaai-frontend-compilado
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 14
