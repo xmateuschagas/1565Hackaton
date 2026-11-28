@@ -111,13 +111,15 @@ O caso vai para Concessionária / Serviço Externo, com a Light como responsáve
 
 Pelo WhatsApp, mande qualquer mensagem para (21) 92044-7795. A conversa é a mesma, com opções numeradas: basta responder 1 ou 2. Texto e localização funcionam; foto e áudio pelo WhatsApp ainda não foram testados com o conector.
 
-Para ver o lado do gestor, clique em "Área do Gestor" e use o acesso de demonstração enviado aos jurados em particular. Ali estão as decisões pendentes, os alertas do Sentinela, o briefing de 24h, os planos de ação para aprovar e o botão que audita todos os selos. Para rodar os testes automatizados, na raiz do repositório:
+Para ver o lado do gestor, clique em "Área do Gestor" e use o acesso de demonstração enviado aos jurados em particular. Ali estão as decisões pendentes, os alertas do Sentinela, o briefing de 24h, os planos de ação para aprovar e o botão que audita todos os selos.
+
+O gestor também pode entrar pelo WhatsApp mandando `#gestor <senha>` para o mesmo número. A partir daí recebe os casos críticos e os alertas sem precisar abrir o painel, pede `briefing` ou `pendentes` e decide com `confirmar DEN-2026-0001` ou `reencaminhar DEN-2026-0001 para Defesa Civil`. O cidadão que fez a denúncia pelo WhatsApp recebe o aviso da decisão.
+
+Para rodar os 34 testes automatizados, na raiz do repositório (não precisam de rede nem de chave):
 
 ```bash
 python -m unittest discover -s tests -t .
 ```
-
-O gestor também pode entrar pelo WhatsApp mandando `#gestor <senha>` para o mesmo número. A partir daí recebe os casos críticos e os alertas sem precisar abrir o painel, pede `briefing` ou `pendentes` e decide com `confirmar DEN-2026-0001` ou `reencaminhar DEN-2026-0001 para Meio Ambiente`. O cidadão que fez a denúncia pelo WhatsApp recebe o aviso da decisão.
 
 ## Variáveis de ambiente
 
