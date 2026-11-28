@@ -329,6 +329,50 @@ async def webhook_waha(evento: dict, segredo: str = ""):
     return {"ok": True}
 
 
+@app.get("/api/whatsapp/parear", include_in_schema=False)
+def whatsapp_parear(token: str = ""):
+    """Página de pareamento do número (só gestor): mostra o QR do WhatsApp e se atualiza sozinha."""
+    from fastapi.responses import HTMLResponse
+    if not validar_token_gestor(token):
+        raise HTTPException(401, "Login do gestor necessário")
+    return HTMLResponse(f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Parear WhatsApp</title><body style="font-family:sans-serif;text-align:center;background:#081326;color:#fff;padding:20px">
+<h2>Fala Aí · Parear WhatsApp</h2><p id=st>Carregando…</p><img id=qr style="background:#fff;padding:12px;border-radius:12px;max-width:90vw">
+<p style="opacity:.8">WhatsApp → ⋮ → Aparelhos conectados → Conectar aparelho</p>
+<script>
+async function tick(){{const r=await fetch('/api/whatsapp/status?token={token}');const j=await r.json();
+document.getElementById('st').textContent='Status: '+j.status;
+if(j.status==='WORKING'){{document.getElementById('qr').remove();document.getElementById('st').textContent='✅ Conectado! Pode fechar esta página.';return;}}
+document.getElementById('qr').src='/api/whatsapp/qr?token={token}&t='+Date.now();setTimeout(tick,8000);}}
+tick();</script>""")
+
+
+@app.get("/api/whatsapp/qr", include_in_schema=False)
+def whatsapp_qr(token: str = ""):
+    from fastapi.responses import Response
+    from .waha_admin import call
+    if not validar_token_gestor(token):
+        raise HTTPException(401)
+    st, corpo = call("/api/default/auth/qr?format=image", bruto=True)
+    if st != 200 or not isinstance(corpo, bytes):
+        raise HTTPException(409, "QR indisponível (sessão já conectada ou iniciando)")
+    return Response(corpo, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/whatsapp/status", include_in_schema=False)
+def whatsapp_status(token: str = ""):
+    import json as _json
+    from .waha_admin import call
+    if not validar_token_gestor(token):
+        raise HTTPException(401)
+    st, corpo = call("/api/sessions?all=true")
+    try:
+        sess = _json.loads(corpo)[0]
+        return {"status": sess.get("status"), "numero": (sess.get("me") or {}).get("id")}
+    except Exception:  # noqa: BLE001
+        return {"status": f"indisponível ({st})"}
+
+
 # ---------------- SPA (React) ----------------
 if (STATIC / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")

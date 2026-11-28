@@ -76,6 +76,8 @@ Abra https://falaai.microtecon.com.br
 3. No fim aparece o **Comprovante Digital**: protocolo, código de verificação de 12 dígitos, **✔ Integridade Verificada** e o aviso **🔀 Reroteada** de Saúde para Segurança e Violência.
 4. Em **🔎 Consultar protocolo**, cole o código para conferir a denúncia.
 
+**Pelo WhatsApp:** mande **#falaai** para **(21) 92044-7795** (ou use o QR em `apresentacao/qr-whatsapp-falaai.png`). O mesmo Agente Atendente conduz a conversa; aceita texto, áudio, foto e localização. Se informar o e-mail no fim, o protocolo e o resumo chegam por e-mail.
+
 **Fluxo 2, gestor:** clique em **Área do Gestor** e entre com o acesso de demonstração (enviado aos jurados por canal privado).
 1. Em **Decisões pendentes** aparece o caso CRÍTICO: confirme ou reencaminhe (a decisão entra na trilha).
 2. Clique em **📊 Briefing 24h**. O orquestrador consulta a base (abra "🔧 ferramentas") e propõe um plano em **Planos de ação** para você aprovar ou rejeitar.
@@ -116,7 +118,11 @@ docker compose up --build               # http://localhost:8000
 python scripts/massa_teste.py http://localhost:8000
 ```
 
-## WhatsApp via OpenBot (ponte fina)
+## WhatsApp (conector WAHA auto-hospedado)
+
+O número de demonstração roda num conector WAHA próprio do Fala Aí, na rede interna do stack (sem porta pública, volume próprio). `app/whatsapp_waha.py` só entra no fluxo quando a mensagem contém `#falaai` ou `#ouvidoria`, ignora grupos, status e canais, limita mensagens por número e baixa áudio e foto para o mesmo pipeline. O gestor pareia o número em `/api/whatsapp/parear?token=…` (QR que se atualiza sozinho).
+
+## WhatsApp via OpenBot (ponte fina, alternativa)
 
 O Fala Aí não fala com o WhatsApp diretamente. O OpenBot recebe a mensagem e só repassa o texto ao webhook, devolvendo ao cidadão o campo `reply`. Todo o estado da conversa fica no Fala Aí (`sessoes_chat`), em volume próprio, sem tocar nos dados do OpenBot.
 
