@@ -85,7 +85,7 @@ O time definiu a arquitetura, as regras de governança e os prompts dos agentes,
 
 ## Como testar
 
-Abra https://falaai.microtecon.com.br e converse com a assistente. Um bom exemplo:
+Abra https://falaai.microtecon.com.br, entre em "Fazer denúncia" (ou direto em https://falaai.microtecon.com.br/denunciar) e converse com a assistente. Um bom exemplo:
 
 `Dois homens armados assaltaram o ônibus na Av. Brasil, passarela 10. Uma senhora levou uma coronhada. Meu CPF é 123.456.789-09.`
 

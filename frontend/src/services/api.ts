@@ -32,7 +32,7 @@ export async function api<T>(url: string, opts: RequestInit = {}): Promise<T> {
   const corpo = await r.json().catch(() => ({}));
   if (r.status === 401 && !url.startsWith("/api/auth/")) {
     auth.sair();
-    if (window.location.pathname.startsWith("/painel")) window.location.assign("/?login=1");
+    if (window.location.pathname.startsWith("/painel")) window.location.assign("/denunciar?login=1");
   }
   if (!r.ok) {
     const det = (corpo as { detail?: unknown }).detail;
