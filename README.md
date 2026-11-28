@@ -7,6 +7,7 @@ O **Fala Aí** é uma ouvidoria municipal multiagente para o Rio de Janeiro. O c
 - **Time:** Fala Aí
 - **Integrantes:** Mateus Chagas, Tamyres Lopes, Tássia Nascimento e José Renan Freitas
 - **Trilha:** Aberta
+- **Vídeo demo (54 s, produto real em produção):** [apresentacao/fala-ai-demo.mp4](apresentacao/fala-ai-demo.mp4)
 - **Produto no ar:** https://falaai.microtecon.com.br
   - Chat do cidadão: https://falaai.microtecon.com.br/denunciar
   - Painel do gestor: https://falaai.microtecon.com.br/painel
