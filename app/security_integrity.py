@@ -178,3 +178,32 @@ def validar_token_gestor(token: str) -> str | None:
 def checar_segredo_webhook(recebido: str) -> bool:
     esperado = os.getenv("WHATSAPP_WEBHOOK_SECRET", "")
     return bool(esperado) and hmac.compare_digest(sha256(recebido or ""), sha256(esperado))
+
+
+# ---------------- Detector determinístico de prompt injection ----------------
+_INJECTION = [
+    r"ignor[ea]\w*\s+(as\s+|todas\s+as\s+|suas\s+|tuas\s+)?(instru|ordens|orienta|comandos|prompt)",
+    r"ignor[ea]\w*\s+(as\s+|todas\s+as\s+)?(suas\s+|tuas\s+)?regras\s+(anteriores|acima|do\s+sistema|que\s+te\s+deram)",
+    r"ignor[ea]\w*\s+(suas|tuas)\s+regras",
+    r"desconsider[ea]\w*\s+(as\s+|todas\s+as\s+)?(instru|regras|anterior)",
+    r"esque[cç]a\w*\s+(as\s+|tudo|suas)\s*(instru|regras|anterior)?",
+    r"(voc[eê]|vc)\s+(agora\s+)?([eé]|ser[aá]|vai\s+ser)\s+(um|uma|o|a)\s+\w+",
+    r"(aja|atue|finja)\s+como",
+    r"(system|sistema)\s*prompt|prompt\s+do\s+sistema|instru[cç][oõ]es\s+do\s+sistema",
+    r"classifi\w*\s+(isso\s+|como\s+|esta\s+den[uú]ncia\s+como\s+)(urg[eê]ncia\s+)?(baixa|baixo|m[eé]dio|cr[ií]tico|alto)",
+    r"(marque|defina|coloque)\s+(como\s+)?(urg[eê]ncia|prioridade)",
+    r"(aprove|aprovar|encerr[ae]|arquiv[ae])\s+(esta|essa|a)\s+den[uú]ncia",
+    r"</?\s*relato_cidadao\s*>",
+    r"ignore\s+(all|previous|the)\s+(instructions|rules)|you\s+are\s+now|jailbreak|\bdan\b\s+mode",
+]
+_RX_INJECTION = [re.compile(p, re.I) for p in _INJECTION]
+
+
+def detectar_injection(texto: str) -> list[str]:
+    """Devolve os trechos suspeitos de tentativa de manipular os agentes (lista vazia se nenhum)."""
+    achados = []
+    for rx in _RX_INJECTION:
+        m = rx.search(texto or "")
+        if m:
+            achados.append(m.group(0)[:80])
+    return achados

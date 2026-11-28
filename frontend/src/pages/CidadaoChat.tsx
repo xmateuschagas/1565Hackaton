@@ -8,7 +8,10 @@ import { api, auth, novoSessionId, postJson } from "../services/api";
 import type { RespostaAtendente } from "../types/ouvidoria";
 
 const CHAVE_SESSAO = "falaai.session";
-const BOAS_VINDAS = "Olá! Aqui é o *Fala Aí*, a ouvidoria da prefeitura. 👋\nMe conta: *o que está acontecendo?* Pode escrever, mandar uma foto ou gravar um áudio.\n_Digite #sair a qualquer momento para cancelar._";
+const hora = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false });
+const h = parseInt(hora, 10);
+const SAUDACAO = h >= 5 && h < 12 ? "Bom dia" : h >= 12 && h < 18 ? "Boa tarde" : "Boa noite";
+const BOAS_VINDAS = `${SAUDACAO}! 😊 Aqui é a assistente virtual do *Fala Aí*, a ouvidoria da prefeitura.\nCom quem eu falo? E *como posso te ajudar hoje?*\n_Pode escrever, mandar foto ou áudio. Para cancelar, digite #sair._`;
 
 function sessaoAtual(): string {
   try {

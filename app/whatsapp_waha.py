@@ -39,6 +39,23 @@ def enviar_texto(chat_id: str, texto: str):
     _waha("/api/sendText", {"session": "default", "chatId": chat_id, "text": texto})
 
 
+def _presenca(acao: str, chat_id: str):
+    try:
+        _waha(f"/api/{acao}", {"session": "default", "chatId": chat_id})
+    except Exception:  # noqa: BLE001 - indicador visual: falhar não pode travar a resposta
+        pass
+
+
+def responder_humanizado(chat_id: str, texto: str, inicio: float):
+    """Boas práticas de chatbot: marca como lida, mostra 'digitando…' e espera um tempo proporcional ao texto."""
+    alvo = min(1.2 + len(texto) / 90, 4.5)  # ~1,2 s a 4,5 s
+    restante = alvo - (time.time() - inicio)
+    if restante > 0:
+        time.sleep(restante)
+    _presenca("stopTyping", chat_id)
+    enviar_texto(chat_id, texto)
+
+
 _ultimas_opcoes: dict[str, list[str]] = {}
 NUMEROS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
 
@@ -172,6 +189,9 @@ def processar(evento: dict):
         return
 
     # ---- cidadão: qualquer mensagem privada inicia o atendimento ----
+    inicio = time.time()
+    _presenca("sendSeen", chat)
+    _presenca("startTyping", chat)
     sid = f"wa:{chat}"
     agora_s, j = time.time(), _janela[chat]
     while j and j[0] < agora_s - JANELA_S:
@@ -192,7 +212,7 @@ def processar(evento: dict):
     audio, imagem, exif = _baixar_midia(p) if p.get("hasMedia") else (None, None, False)
     try:
         r = atendente.conversar(sid, "whatsapp", texto[:4000], audio, imagem, exif)
-        enviar_texto(chat, _formatar(r, chat))
+        responder_humanizado(chat, _formatar(r, chat), inicio)
     except Exception as e:  # noqa: BLE001
         log.warning("whatsapp: falha ao processar: %s", e)
         try:

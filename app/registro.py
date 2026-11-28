@@ -7,7 +7,7 @@ import os
 import uuid
 
 from . import db, triagem
-from .security_integrity import formatar_codigo, mascarar_pii, remover_exif
+from .security_integrity import detectar_injection, formatar_codigo, mascarar_pii, remover_exif
 
 MAX_BYTES = 15 * 1024 * 1024
 
@@ -69,7 +69,15 @@ def registrar(esfera: str, texto: str = "", onde: str = "", quando: str = "", ri
     db.log(d["id"], "Selo de Integridade", "registro_selado",
            {"hash_anterior": d["hash_anterior"], "hash_registro": d["hash_registro"],
             "codigo_verificacao": formatar_codigo(d["hash_registro"])})
+    suspeitos = detectar_injection(" ".join(limpos.values()))
+    if suspeitos:
+        db.log(d["id"], "Blindagem Anti-Injection", "tentativa_prompt_injection", {"trechos": suspeitos})
     d = triagem.processar(d["id"])
+    if suspeitos and d.get("status") != "erro":
+        # o código não confia na triagem de um relato que tentou manipular os agentes: o humano decide
+        motivo = "; ".join(x for x in [d.get("motivo_revisao_humana"), "possível tentativa de manipular os agentes (prompt injection)"] if x)
+        db.atualizar_denuncia(d["id"], status="aguardando_gestor", motivo_revisao_humana=motivo)
+        d = db.obter_denuncia(d["id"])
     from . import sentinela, whatsapp_waha
     if d.get("status") == "aguardando_gestor":
         whatsapp_waha.notificar_gestores(
