@@ -1,6 +1,7 @@
 import { urlMidia } from "../services/api";
 import { hora, nomeAcao } from "../services/formato";
 import type { Denuncia } from "../types/ouvidoria";
+import LinhaDoTempo from "./LinhaDoTempo";
 import { AvisoReroteamento, BadgeStatus, BadgeUrgencia, SeloIntegridade } from "./Selos";
 
 export default function DetalheDenuncia({ d }: { d: Denuncia }) {
@@ -25,6 +26,7 @@ export default function DetalheDenuncia({ d }: { d: Denuncia }) {
       </p>
       {d.tem_foto && <img src={urlMidia(d.protocolo, "foto")} alt="Foto da denúncia" className="max-h-64 rounded-lg" />}
       {d.tem_audio && <audio controls src={urlMidia(d.protocolo, "audio")} className="w-full" />}
+      {!!d.linha_do_tempo?.length && <details><summary className="cursor-pointer text-sm font-semibold">Como o cidadão vê o andamento</summary><LinhaDoTempo passos={d.linha_do_tempo} /></details>}
       {d.trilha && (
         <div>
           <h4 className="mb-2 font-semibold">Trilha de decisões dos agentes</h4>

@@ -1,4 +1,5 @@
 import type { Denuncia } from "../types/ouvidoria";
+import LinhaDoTempo from "./LinhaDoTempo";
 import { BadgeUrgencia, SeloIntegridade } from "./Selos";
 
 export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: () => void }) {
@@ -23,6 +24,7 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
           📨 Encaminhamos sua denúncia para a secretaria de <b>{d.esfera_final_roteada}</b>, que é a responsável por esse tipo de caso.
         </div>
       )}
+      {!!d.linha_do_tempo?.length && <LinhaDoTempo passos={d.linha_do_tempo} />}
       {d.nivel_urgencia === "CRÍTICO" && (
         <p className="mt-2 text-sm font-medium text-red-700">⚠️ Se há risco à vida agora, ligue 190 (polícia) ou 192 (SAMU).</p>
       )}

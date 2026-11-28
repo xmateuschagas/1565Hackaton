@@ -188,12 +188,16 @@ def listar(horas: float | None = None, status: str | None = None, _g: str = Depe
 
 
 @app.get("/api/denuncias/{protocolo}")
-def detalhe(protocolo: str):
+def detalhe(protocolo: str, authorization: str = Header("")):
     d = db.obter_por_protocolo(protocolo)
     if not d:
         raise HTTPException(404, "Protocolo não encontrado")
+    token = authorization[7:] if authorization.lower().startswith("bearer ") else ""
+    if not validar_token_gestor(token):
+        return registro.visao_publica(d)  # cidadão: linha do tempo simples, sem relato nem trilha técnica
     return _contrato(d) | {"relato_texto": d["relato_texto"], "criado_em": d["criado_em"], "tem_audio": bool(d["audio_path"]),
-                           "tem_foto": bool(d["imagem_path"]), "trilha": db.eventos(d["id"])}
+                           "tem_foto": bool(d["imagem_path"]), "trilha": db.eventos(d["id"]),
+                           "linha_do_tempo": registro.linha_do_tempo(d)}
 
 
 @app.get("/api/denuncias/{protocolo}/midia/{tipo}")
@@ -233,7 +237,7 @@ def decidir(protocolo: str, dec: Decisao, g: str = Depends(exigir_gestor)):
     db.log(d["id"], f"Gestor ({quem})", f"decisao_humana_{dec.acao}",
            {"esfera_anterior": d["esfera_final_roteada"], "esfera_final": campos.get("esfera_final_roteada", d["esfera_final_roteada"]),
             "nota": dec.nota})
-    return detalhe(protocolo)
+    return detalhe(protocolo, "Bearer " + criar_token_gestor(g))
 
 
 class Chat(BaseModel):

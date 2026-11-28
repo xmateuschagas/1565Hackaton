@@ -286,7 +286,7 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
         exif=bool(sessao.get("exif_removido")),
         canal="Canal WhatsApp" if canal == "whatsapp" else "Chat Cidadão",
     )
-    contrato = registro.contrato(d)
+    contrato = registro.contrato(d) | {"linha_do_tempo": registro.linha_do_tempo(d)}
     resposta = _consolidar_resposta(contrato | {"hash_registro": d.get("hash_registro")})
     enviado = bool(email) and notificacao.configurado()
     if email:

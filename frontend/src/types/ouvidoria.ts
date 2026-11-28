@@ -48,6 +48,7 @@ export interface Denuncia {
   tem_foto?: boolean;
   trilha?: EventoTrilha[];
   email_enviado_para?: string | null;
+  linha_do_tempo?: PassoLinhaTempo[];
 }
 
 export interface RespostaAtendente {
@@ -118,4 +119,10 @@ export interface AlertaSentinela {
   decidido_por: string | null;
   decidido_em: string | null;
   nota_gestor: string | null;
+}
+
+export interface PassoLinhaTempo {
+  titulo: string;
+  quando: string | null;
+  estado: "feito" | "atual" | "pendente";
 }

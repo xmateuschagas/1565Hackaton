@@ -73,3 +73,42 @@ def registrar(esfera: str, texto: str = "", onde: str = "", quando: str = "", ri
     from . import sentinela
     sentinela.disparar(f"nova denúncia {d['protocolo']}")
     return d
+
+
+def linha_do_tempo(d: dict) -> list[dict]:
+    """Linha do tempo em linguagem simples para o cidadão, montada a partir da trilha de auditoria."""
+    evs = db.eventos(d["id"])
+    quando = lambda acao: next((e["criado_em"] for e in evs if e["acao"] == acao), None)  # noqa: E731
+    passos = [{"titulo": "Recebemos sua denúncia", "quando": d["criado_em"], "estado": "feito"}]
+    passos.append({"titulo": "Seus dados pessoais foram protegidos e a denúncia foi selada",
+                   "quando": quando("registro_selado") or d["criado_em"], "estado": "feito"})
+    analise = quando("analise_recebida")
+    passos.append({"titulo": "Analisada pelos agentes da ouvidoria", "quando": analise,
+                   "estado": "feito" if analise else "atual"})
+    if d.get("esfera_final_roteada"):
+        passos.append({"titulo": f"Encaminhada para a secretaria de {d['esfera_final_roteada']}",
+                       "quando": quando("encaminhamento_automatico") or quando("pedido_revisao_humana"),
+                       "estado": "feito"})
+    decisao = next((e for e in reversed(evs) if e["acao"].startswith("decisao_humana_")), None)
+    if decisao:
+        titulo = ("Confirmada pelo gestor da ouvidoria" if decisao["acao"].endswith("confirmar")
+                  else f"Ajustada pelo gestor para a secretaria de {d.get('esfera_final_roteada')}")
+        passos.append({"titulo": titulo, "quando": decisao["criado_em"], "estado": "feito"})
+    elif d["status"] == "aguardando_gestor":
+        passos.append({"titulo": "Em análise prioritária pelo gestor", "quando": None, "estado": "atual"})
+    plano = next((p for p in db.listar_planos()
+                  if p["status"] == "aprovado" and d["protocolo"] in (p.get("protocolos") or [])), None)
+    if plano:
+        passos.append({"titulo": f"Providência definida: {plano['titulo']}", "quando": plano["decidido_em"],
+                       "estado": "feito"})
+    else:
+        passos.append({"titulo": "Providência definida pela prefeitura", "quando": None,
+                       "estado": "atual" if decisao or d["status"] == "encaminhada" else "pendente"})
+    return passos
+
+
+def visao_publica(d: dict) -> dict:
+    """O que qualquer pessoa com o protocolo pode ver: sem relato, sem trilha técnica, sem mídia."""
+    c = contrato(d)
+    return {k: c.get(k) for k in ("protocolo", "status", "esfera_final_roteada", "nivel_urgencia", "timestamp_utc",
+                                  "integridade")} | {"criado_em": d["criado_em"], "linha_do_tempo": linha_do_tempo(d)}

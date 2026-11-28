@@ -29,7 +29,7 @@ export default function CidadaoChat() {
   const [texto, setTexto] = useState("");
   const [foto, setFoto] = useState<File | null>(null);
   const [previa, setPrevia] = useState<string | null>(null);
-  const [audio, setAudio] = useState<File | null>(null);
+  const [audioAnexo, setAudio] = useState<File | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [consulta, setConsulta] = useState(false);
   const [login, setLogin] = useState(params.get("login") === "1");
@@ -62,8 +62,9 @@ export default function CidadaoChat() {
     );
   }
 
-  async function enviar(textoForcado?: string, local?: { lat: number; lon: number }) {
+  async function enviar(textoForcado?: string, local?: { lat: number; lon: number }, audioDireto?: File) {
     const t = (textoForcado ?? texto).trim();
+    const audio = audioDireto ?? audioAnexo;
     if (ocupado || (!t && !foto && !audio && !local)) return;
     const fd = new FormData();
     fd.set("session_id", sessao);
@@ -137,7 +138,7 @@ export default function CidadaoChat() {
 
       <footer className="shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto max-w-3xl px-3 py-2">
-          {(previa || audio) && (
+          {(previa || audioAnexo) && (
             <div className="mb-2 flex items-center gap-3">
               {previa && (
                 <div className="relative">
@@ -145,9 +146,9 @@ export default function CidadaoChat() {
                   <button onClick={() => { setFoto(null); setPrevia(null); }} aria-label="Remover foto" className="absolute -right-2 -top-2 h-6 w-6 rounded-full bg-slate-800 text-xs text-white">×</button>
                 </div>
               )}
-              {audio && (
+              {audioAnexo && (
                 <span className="flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1 text-sm text-teal-800">
-                  🎙️ Áudio pronto ({Math.max(1, Math.round(audio.size / 1024))} KB)
+                  🎙️ Áudio pronto ({Math.max(1, Math.round(audioAnexo.size / 1024))} KB)
                   <button onClick={() => setAudio(null)} aria-label="Remover áudio" className="font-bold">×</button>
                 </span>
               )}
@@ -162,8 +163,8 @@ export default function CidadaoChat() {
             <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={1} placeholder="Escreva sua mensagem…"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
               className="max-h-32 min-h-[44px] flex-1 resize-none rounded-2xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-base outline-none focus:border-teal-600" />
-            <AudioRecorder desabilitado={ocupado} onGravado={setAudio} />
-            <button disabled={ocupado || (!texto.trim() && !foto && !audio)} aria-label="Enviar"
+            <AudioRecorder desabilitado={ocupado} onGravado={(f) => enviar(undefined, undefined, f)} />
+            <button disabled={ocupado || (!texto.trim() && !foto && !audioAnexo)} aria-label="Enviar"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-700 text-lg text-white hover:bg-teal-800 disabled:opacity-40">➤</button>
           </form>
         </div>
