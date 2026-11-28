@@ -2,3 +2,4 @@
 dados/
 __pycache__/
 *.pyc
+frontend/node_modules/

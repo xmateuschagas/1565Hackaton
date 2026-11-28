@@ -1,0 +1,5 @@
+.git
+.env
+dados
+frontend/node_modules
+app/static/assets
