@@ -57,7 +57,7 @@ export interface RespostaAtendente {
   session_id: string;
   resposta: string;
   opcoes_rapidas: string[];
-  status: "coletando" | "finalizada";
+  status: "coletando" | "finalizada" | "encerrada";
   protocolo: string | null;
   dados: Record<string, unknown>;
   denuncia: Denuncia | null;

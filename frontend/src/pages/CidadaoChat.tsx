@@ -90,7 +90,11 @@ export default function CidadaoChat() {
         ? r.resposta.split("\n").filter((l) => /^(📧|📝)|Posso ajudar/.test(l)).join("\n")
         : r.resposta;
       setMsgs((m) => [...m, { id: id(), autor: "agente", texto: textoFinal, opcoes: r.opcoes_rapidas, denuncia: r.denuncia }]);
-      if (t.toLowerCase() === "#sair" || t.toLowerCase() === "#cancelar") novaConversa(false);
+      if (r.status === "encerrada" || t.toLowerCase() === "#sair" || t.toLowerCase() === "#cancelar") {
+        // encerrar é encerrar: despede, limpa a conversa e volta para a página inicial
+        novaConversa(false);
+        window.setTimeout(() => nav("/"), 2500);
+      }
     } catch (e) {
       setMsgs((m) => [...m, { id: id(), autor: "agente", texto: `Tive um problema para processar: ${(e as Error).message}. Pode tentar de novo?` }]);
     } finally {

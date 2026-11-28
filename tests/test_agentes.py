@@ -95,7 +95,8 @@ class TravasDoAtendente(BancoLimpo):
         with self._modelo(_resposta({"texto": "Buraco"}, False)):
             atendente.conversar(sid, "web", "Buraco na rua")
         r = atendente.conversar(sid, "web", "#sair")
-        self.assertIn("cancelei", r["resposta"].lower())
+        self.assertIn("encerrado", r["resposta"].lower())
+        self.assertEqual(r["status"], "encerrada")
         self.assertEqual(db.obter_sessao(sid)["historico"], [])
 
 
@@ -118,6 +119,15 @@ class ConversaDepoisDoProtocolo(BancoLimpo):
         db.salvar_sessao(sessao)
         r = atendente.conversar("web:fim", "web", atendente.OPCAO_ENCERRAR)
         self.assertIn("encerrado", r["resposta"].lower())
+        self.assertEqual(r["status"], "encerrada")
+
+    def test_encerrar_no_meio_da_conversa_tambem_encerra(self):
+        sessao = db._sessao_vazia("web:meio", "web")
+        sessao["historico"] = [{"role": "cidadao", "text": "buraco"}, {"role": "atendente", "text": "Onde?"}]
+        db.salvar_sessao(sessao)
+        r = atendente.conversar("web:meio", "web", atendente.OPCAO_ENCERRAR)
+        self.assertEqual(r["status"], "encerrada")
+        self.assertEqual(db.obter_sessao("web:meio")["historico"], [])
 
     def test_nova_denuncia_apos_protocolo(self):
         sessao = db._sessao_vazia("web:nova", "web")

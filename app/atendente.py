@@ -212,11 +212,13 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
     msg = (mensagem or "").strip()
     sessao = db.obter_sessao(session_id, canal)
 
-    if msg.lower() in CANCELAR:
+    if msg.lower() in CANCELAR or msg.strip().lower() == OPCAO_ENCERRAR.lower():
         db.resetar_sessao(session_id)
         s = db._sessao_vazia(session_id, canal)
-        return _resultado(s, "Tudo bem, cancelei este atendimento e apaguei o que você tinha enviado. "
-                             "Quando quiser, é só mandar uma nova mensagem. 🙏")
+        s["status"] = "encerrada"
+        return _resultado(s, "Atendimento encerrado. Obrigada pelo contato e por ajudar a cuidar da cidade! 💚\n"
+                             "Quando precisar, é só voltar aqui.")
+
 
     # consulta de protocolo no meio do chat, sem perder a conversa em andamento
     consulta = _consulta_protocolo(msg) if msg and len(msg) <= 40 and not audio_path and not imagem_path else None
