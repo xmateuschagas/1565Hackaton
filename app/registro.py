@@ -12,7 +12,7 @@ from .security_integrity import formatar_codigo, mascarar_pii, remover_exif
 MAX_BYTES = 15 * 1024 * 1024
 
 
-def salvar_bytes(dados: bytes, prefixo: str, ext: str) -> tuple[str, bool]:
+def salvar_bytes(dados: bytes, prefixo: str, ext: str, *, exigir_foto_sanitizada=False) -> tuple[str, bool]:
     """Grava um anexo no diretório de uploads. Fotos passam pela remoção de EXIF."""
     if len(dados) > MAX_BYTES:
         raise ValueError("Arquivo maior que 15 MB")
@@ -22,6 +22,8 @@ def salvar_bytes(dados: bytes, prefixo: str, ext: str) -> tuple[str, bool]:
     exif = False
     if prefixo == "imagem":
         limpo, exif = remover_exif(dados)
+        if limpo is dados and exigir_foto_sanitizada:
+            raise ValueError("A foto não pôde ser sanitizada. Escolha um JPEG, PNG ou WebP válido.")
         if limpo is not dados:
             dados, ext = limpo, ".jpg"
     caminho = os.path.join(db.UPLOAD_DIR, f"{prefixo}-{uuid.uuid4().hex}{ext}")
@@ -48,19 +50,19 @@ def contrato(d: dict, verificar: bool = True) -> dict:
 
 def registrar(esfera: str, texto: str = "", onde: str = "", quando: str = "", risco_imediato: str = "",
               contato: str = "", audio_path: str | None = None, imagem_path: str | None = None,
-              exif: bool = False, canal: str = "Portal Cidadão") -> dict:
+              exif: bool = False, canal: str = "Portal Cidadão", *, sessao=None, achados_previos=()) -> dict:
     """Sanitiza, sela, registra e dispara a triagem multiagente. Bloqueante (chamar em threadpool)."""
     if esfera not in db.ESFERAS + [db.NAO_SEI]:
         esfera = db.NAO_SEI
     # Blindagem LGPD: nada com CPF/telefone/e-mail/placa é gravado no relato nem enviado à IA
-    achados, limpos = [], {}
+    achados, limpos = list(achados_previos), {}
     for k, v in (("texto", texto), ("onde", onde), ("quando", quando), ("risco_imediato", risco_imediato)):
         limpos[k], a = mascarar_pii((v or "").strip()[:4000])
         achados += [f"{k}: {x}" for x in a]
     contato = (contato or "").strip()[:200]
     d = db.criar_denuncia(esfera, limpos["texto"], audio_path, imagem_path,
                           onde=limpos["onde"], quando=limpos["quando"], risco_imediato=limpos["risco_imediato"],
-                          contato=contato or None, pii_mascarada=achados, exif_removido=int(exif))
+                          contato=contato or None, pii_mascarada=achados, exif_removido=int(exif), sessao_chat=sessao)
     db.log(d["id"], canal, "denuncia_recebida",
            {"esfera_informada": esfera, "anonima": not contato, "tem_audio": bool(audio_path),
             "tem_foto": bool(imagem_path)})

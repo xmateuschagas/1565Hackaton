@@ -89,6 +89,8 @@ Abra https://falaai.microtecon.com.br
 | `PREFEITURA_HMAC_SECRET` | segredo do selo HMAC e dos tokens do gestor. **Não troque** depois que houver denúncias: os selos antigos passariam a acusar violação |
 | `GESTOR_USER` / `GESTOR_PASS` | login do Painel do Gestor |
 | `WHATSAPP_WEBHOOK_SECRET` | segredo exigido no header `X-Webhook-Secret` do webhook |
+| `WHATSAPP_REQUIRE_TRIGGER` | exige `#ouvidoria` ou `#falaai` para abrir atendimento. Habilitado no arquivo de exemplo. |
+| `WHATSAPP_ALLOWED_SENDERS` | números autorizados, somente dígitos, separados por vírgula. Preencha no piloto com número pessoal. |
 | `CONFIANCA_MINIMA` | abaixo disso a triagem pede revisão humana (padrão 0,6) |
 
 ## Rodar localmente
@@ -113,13 +115,15 @@ docker compose up --build               # http://localhost:8000
 python scripts/massa_teste.py http://localhost:8000
 ```
 
+No Windows, copie `.env.example` para `.env` com `Copy-Item .env.example .env`, configure os segredos e execute o Compose. Para validar fora do Docker, rode `npm ci` e `npm run build` em `frontend/`, copie o conteúdo de `frontend/dist/` para `app/static/` e execute `python -m unittest discover -s scripts -p 'test_refatoracao.py'` na raiz. Os testes usam um banco temporário e simulam as respostas externas.
+
 ## WhatsApp via OpenBot (ponte fina)
 
 O Fala Aí não fala com o WhatsApp diretamente. O OpenBot recebe a mensagem e só repassa o texto ao webhook, devolvendo ao cidadão o campo `reply`. Todo o estado da conversa fica no Fala Aí (`sessoes_chat`), em volume próprio, sem tocar nos dados do OpenBot.
 
 Regras recomendadas na ponte:
 - **Gatilho:** só encaminhar quando a conversa começar com `#ouvidoria` ou `#falaai`. A partir daí, encaminhar as mensagens daquele número até a resposta vir com `"finalizado": true` ou o cidadão mandar `#sair`.
-- **Grupos bloqueados:** não encaminhar remetentes terminados em `@g.us` nem `status@broadcast` (o webhook também ignora esses remetentes e devolve `{"reply": "", "ignored": true}`).
+- **Grupos bloqueados:** ignore grupos e broadcasts, mensagens próprias/de saída, eventos sem texto e IDs de mensagem já entregues. A ponte envia mensagem de volta somente quando `reply` contém texto.
 - **`#sair` / `#cancelar`:** cancelam e apagam a coleta em andamento.
 - **Limite:** o webhook aceita no máximo 30 mensagens a cada 10 minutos por número.
 - Sessões paradas há mais de 30 minutos recomeçam do zero.
@@ -130,7 +134,7 @@ Exemplo:
 curl -X POST https://falaai.microtecon.com.br/api/webhooks/whatsapp \
   -H "X-Webhook-Secret: $WHATSAPP_WEBHOOK_SECRET" \
   -H "Content-Type: application/json" \
-  -d '{"from": "5521999999999", "text": "Tem um buraco enorme na Rua Barão de Mesquita 820"}'
+  -d '{"from": "5521999999999", "text": "#ouvidoria Tem um buraco enorme na Rua Barão de Mesquita 820"}'
 ```
 
 Resposta:
@@ -143,6 +147,8 @@ Resposta:
 
 - Públicas: `GET /api/health`, `GET /api/esferas`, `POST /api/denuncias` (formulário, usado por `scripts/massa_teste.py`), `GET /api/denuncias/{protocolo}`, `GET /api/verificar/{codigo}`, `POST /api/cidadao/chat`, `POST /api/cidadao/chat/reset`, `POST /api/webhooks/whatsapp` (exige segredo).
 - Gestor (`Authorization: Bearer`, obtido em `POST /api/auth/login`): `GET /api/denuncias`, `POST /api/denuncias/{protocolo}/decisao`, `POST /api/orquestrador`, `GET/POST /api/perfil`, `GET /api/planos`, `POST /api/planos/{id}/decisao`, `GET /api/auditoria`, mídia das denúncias.
+- Por protocolo, a resposta pública traz status e encaminhamento. Relato, trilha detalhada e mídia exigem Bearer do gestor. O código de verificação permite conferir o selo.
+- O OpenBot se conecta somente por HTTPS. O Swarm monta `falaai_dados` em `/app/dados`. Guarde o segredo do webhook no ambiente da ponte e evite registrar cabeçalhos, números e textos em logs.
 
 ## Limitações e próximos passos
 
