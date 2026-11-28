@@ -89,15 +89,16 @@ def linha_do_tempo(d: dict) -> list[dict]:
         passos.append({"titulo": f"Encaminhada para a secretaria de {d['esfera_final_roteada']}",
                        "quando": quando("encaminhamento_automatico") or quando("pedido_revisao_humana"),
                        "estado": "feito"})
+    plano = next((p for p in db.listar_planos()
+                  if p["status"] == "aprovado" and d["protocolo"] in (p.get("protocolos") or [])), None)
     decisao = next((e for e in reversed(evs) if e["acao"].startswith("decisao_humana_")), None)
     if decisao:
         titulo = ("Confirmada pelo gestor da ouvidoria" if decisao["acao"].endswith("confirmar")
                   else f"Ajustada pelo gestor para a secretaria de {d.get('esfera_final_roteada')}")
         passos.append({"titulo": titulo, "quando": decisao["criado_em"], "estado": "feito"})
     elif d["status"] == "aguardando_gestor":
-        passos.append({"titulo": "Em análise prioritária pelo gestor", "quando": None, "estado": "atual"})
-    plano = next((p for p in db.listar_planos()
-                  if p["status"] == "aprovado" and d["protocolo"] in (p.get("protocolos") or [])), None)
+        passos.append({"titulo": "Avaliada pelo gestor da ouvidoria" if plano else "Em análise prioritária pelo gestor",
+                       "quando": plano["decidido_em"] if plano else None, "estado": "feito" if plano else "atual"})
     if plano:
         passos.append({"titulo": f"Providência definida: {plano['titulo']}", "quando": plano["decidido_em"],
                        "estado": "feito"})
