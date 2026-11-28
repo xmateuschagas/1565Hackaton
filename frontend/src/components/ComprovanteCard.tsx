@@ -19,13 +19,20 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
         <div><dt className="inline font-semibold">Status: </dt><dd className="inline">{d.status === "aguardando_gestor" ? "em análise prioritária pelo gestor" : d.status === "encaminhada" ? "encaminhada à secretaria" : d.status}</dd></div>
         {d.sintese_fatos && <div><dt className="inline font-semibold">Fatos: </dt><dd className="inline">{d.sintese_fatos}</dd></div>}
       </dl>
-      {d.esfera_final_roteada && (
+      {d.encaminhamento_externo && d.orientacao_externa && (
+        <div className={`mt-3 rounded-lg border-2 p-3 text-sm ${d.orientacao_externa.includes("ATENÇÃO") ? "border-red-500 bg-red-50 text-red-900" : "border-amber-400 bg-amber-50 text-amber-900"}`}>
+          <div className="font-bold">☎️ Atendido diretamente por {d.encaminhamento_externo}</div>
+          <p className="mt-1">{d.orientacao_externa.split(" ATENÇÃO:")[0]}</p>
+          {d.orientacao_externa.includes("ATENÇÃO:") && <p className="mt-2 font-semibold">⚡ {d.orientacao_externa.split("ATENÇÃO:")[1].trim()}</p>}
+        </div>
+      )}
+      {d.esfera_final_roteada && !d.encaminhamento_externo && (
         <div className="mt-3 rounded-lg border border-teal-200 bg-white p-3 text-sm text-teal-900">
           📨 Encaminhamos sua denúncia para a secretaria de <b>{d.esfera_final_roteada}</b>, que é a responsável por esse tipo de caso.
         </div>
       )}
       {!!d.linha_do_tempo?.length && <LinhaDoTempo passos={d.linha_do_tempo} />}
-      {d.nivel_urgencia === "CRÍTICO" && (
+      {d.nivel_urgencia === "CRÍTICO" && !d.encaminhamento_externo && (
         <p className="mt-2 text-sm font-medium text-red-700">⚠️ Se há risco à vida agora, ligue 190 (polícia) ou 192 (SAMU).</p>
       )}
       {d.email_enviado_para && <p className="mt-2 text-sm text-teal-800">📧 Protocolo e resumo enviados para <b>{d.email_enviado_para}</b>.</p>}

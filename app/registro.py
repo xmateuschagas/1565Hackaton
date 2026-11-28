@@ -36,7 +36,7 @@ def contrato(d: dict, verificar: bool = True) -> dict:
         "protocolo", "status", "esfera_informada_cidadao", "esfera_final_roteada", "houve_reroteamento",
         "motivo_roteamento", "esferas_alerta", "nivel_urgencia", "sintese_fatos", "localizacao_identificada",
         "transcricao_audio", "descricao_imagem", "confianca", "motivo_revisao_humana", "onde", "quando",
-        "risco_imediato", "pii_mascarada", "exif_removido")}
+        "risco_imediato", "pii_mascarada", "exif_removido", "encaminhamento_externo", "orientacao_externa")}
     out["timestamp_utc"] = d.get("criado_em")
     out["relato_sanitizado_lgpd"] = d.get("relato_texto")
     out["identificado"] = bool(d.get("contato"))
@@ -50,6 +50,7 @@ def registrar(esfera: str, texto: str = "", onde: str = "", quando: str = "", ri
               contato: str = "", audio_path: str | None = None, imagem_path: str | None = None,
               exif: bool = False, canal: str = "Portal Cidadão") -> dict:
     """Sanitiza, sela, registra e dispara a triagem multiagente. Bloqueante (chamar em threadpool)."""
+    esfera = db.normalizar_esfera(esfera)
     if esfera not in db.ESFERAS + [db.NAO_SEI]:
         esfera = db.NAO_SEI
     # Blindagem LGPD: nada com CPF/telefone/e-mail/placa é gravado no relato nem enviado à IA
@@ -95,6 +96,7 @@ def decidir_denuncia(protocolo: str, acao: str, esfera: str | None, nota: str | 
     if not d:
         raise LookupError("Protocolo não encontrado")
     campos = {"status": "encaminhada"}
+    esfera = db.normalizar_esfera(esfera)
     if acao == "reencaminhar":
         if esfera not in db.ESFERAS:
             raise ValueError("Esfera inválida")
@@ -152,4 +154,5 @@ def visao_publica(d: dict) -> dict:
     """O que qualquer pessoa com o protocolo pode ver: sem relato, sem trilha técnica, sem mídia."""
     c = contrato(d)
     return {k: c.get(k) for k in ("protocolo", "status", "esfera_final_roteada", "nivel_urgencia", "timestamp_utc",
-                                  "integridade")} | {"criado_em": d["criado_em"], "linha_do_tempo": linha_do_tempo(d)}
+                                  "integridade", "encaminhamento_externo", "orientacao_externa")} | {
+        "criado_em": d["criado_em"], "linha_do_tempo": linha_do_tempo(d)}

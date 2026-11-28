@@ -8,7 +8,26 @@ import { api, auth, postJson } from "../services/api";
 import { hora, md } from "../services/formato";
 import type { Auditoria, Denuncia, PerfilGestor, PlanoAcao, RespostaOrquestrador, Ferramenta } from "../types/ouvidoria";
 
-const ESFERAS = ["Saúde", "Segurança e Violência", "Meio Ambiente", "Obras e Infraestrutura"];
+const ESFERAS = [
+  "Saúde (SMS)",
+  "Ordem Pública e Guarda Municipal (SEOP / GM-Rio)",
+  "Meio Ambiente e Limpeza Urbana (SMAC / Comlurb)",
+  "Conservação e Obras (SECONSERVA / SMO)",
+  "Iluminação Pública (Rioluz)",
+  "Transportes e Trânsito (SMTR / CET-Rio)",
+  "Educação (SME)",
+  "Assistência Social (SMAS)",
+  "Defesa Civil",
+  "Concessionária / Serviço Externo",
+];
+// denúncias antigas foram gravadas com estes nomes; o painel mostra o nome gravado e sugere o equivalente atual
+const LEGADO: Record<string, string> = {
+  "Saúde": "Saúde (SMS)",
+  "Segurança e Violência": "Ordem Pública e Guarda Municipal (SEOP / GM-Rio)",
+  "Meio Ambiente": "Meio Ambiente e Limpeza Urbana (SMAC / Comlurb)",
+  "Obras e Infraestrutura": "Conservação e Obras (SECONSERVA / SMO)",
+};
+const esferaAtual = (e?: string | null) => (e ? LEGADO[e] ?? e : "");
 interface MsgOrq { autor: "user" | "model"; texto: string; ferramentas?: Ferramenta[]; erro?: boolean }
 
 const Card = ({ titulo, extra, children, className = "" }: { titulo: string; extra?: React.ReactNode; children: React.ReactNode; className?: string }) => (
@@ -49,10 +68,11 @@ export default function PainelGestor() {
 
   async function abrir(p: string) { setDetalhe(await api<Denuncia>(`/api/denuncias/${p}`)); }
 
-  async function decidir(p: string, acao: "confirmar" | "reencaminhar", esferaAtual: string | null) {
+  async function decidir(p: string, acao: "confirmar" | "reencaminhar", atual: string | null) {
+    const esferaPadrao = esferaAtual;
     const nota = window.prompt(acao === "confirmar" ? "Observação (opcional):" : "Por que reencaminhar?");
     if (nota === null) return;
-    await postJson(`/api/denuncias/${p}/decisao`, { acao, nota, esfera: acao === "reencaminhar" ? (reenc[p] ?? esferaAtual) : null });
+    await postJson(`/api/denuncias/${p}/decisao`, { acao, nota, esfera: acao === "reencaminhar" ? (reenc[p] ?? (ESFERAS.includes(esferaPadrao(atual)) ? esferaPadrao(atual) : ESFERAS[0])) : null });
     carregar();
   }
 
@@ -117,8 +137,8 @@ export default function PainelGestor() {
                   <p className="mt-1 text-xs text-slate-500">Motivo: {d.motivo_revisao_humana}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <button onClick={() => decidir(d.protocolo, "confirmar", d.esfera_final_roteada)} className={`${btn} bg-teal-700 text-white hover:bg-teal-800`}>✔ Confirmar</button>
-                    <select value={reenc[d.protocolo] ?? d.esfera_final_roteada ?? ""} onChange={(e) => setReenc({ ...reenc, [d.protocolo]: e.target.value })}
-                      className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+                    <select value={reenc[d.protocolo] ?? (ESFERAS.includes(esferaAtual(d.esfera_final_roteada)) ? esferaAtual(d.esfera_final_roteada) : ESFERAS[0])} onChange={(e) => setReenc({ ...reenc, [d.protocolo]: e.target.value })}
+                      className="max-w-[14rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
                       {ESFERAS.map((x) => <option key={x}>{x}</option>)}
                     </select>
                     <button onClick={() => decidir(d.protocolo, "reencaminhar", d.esfera_final_roteada)} className={`${btn} bg-slate-200 hover:bg-slate-300`}>Reencaminhar</button>

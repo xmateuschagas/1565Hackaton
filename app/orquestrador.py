@@ -19,7 +19,7 @@ def _resumo(d: dict) -> dict:
     return {k: d.get(k) for k in (
         "protocolo", "criado_em", "status", "esfera_informada_cidadao", "esfera_final_roteada",
         "houve_reroteamento", "nivel_urgencia", "sintese_fatos", "localizacao_identificada",
-        "esferas_alerta", "motivo_revisao_humana", "risco_imediato", "quando")}
+        "esferas_alerta", "motivo_revisao_humana", "risco_imediato", "quando", "encaminhamento_externo")}
 
 
 # ---------------- ferramentas ----------------
@@ -29,7 +29,7 @@ def consultar_denuncias(horas: int = 24, esfera: str = "", urgencia_minima: str 
 
     Args:
         horas: janela de tempo em horas (padrão 24).
-        esfera: filtra pela secretaria final (Saúde, Segurança e Violência, Meio Ambiente, Obras e Infraestrutura). Vazio = todas.
+        esfera: filtra pela secretaria final, com o nome exato (ex.: "Saúde (SMS)", "Iluminação Pública (Rioluz)", "Concessionária / Serviço Externo"). Vazio = todas.
         urgencia_minima: BAIXO, MÉDIO, ALTO ou CRÍTICO. Vazio = todas.
         status: encaminhada, aguardando_gestor, processando ou erro. Vazio = todos.
     """

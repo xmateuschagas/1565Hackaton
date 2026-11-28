@@ -156,10 +156,20 @@ def _consolidar_resposta(d: dict) -> str:
         f"*Secretaria:* {d.get('esfera_final_roteada') or 'em definição'}",
         f"*Status:* {status}",
     ]
-    if d.get("esfera_final_roteada"):
-        linhas.append(f"📨 Encaminhamos sua denúncia para a secretaria de *{d['esfera_final_roteada']}*, "
+    externo = d.get("encaminhamento_externo")
+    if externo:
+        from .triagem import CONCESSIONARIAS
+        tel = CONCESSIONARIAS.get(externo, {}).get("telefone", "")
+        linhas.append(f"\n☎️ *Atenção: esse problema é atendido diretamente por {externo}.*\n"
+                      f"Para resolver mais rápido, ligue agora: *{tel}*.\n"
+                      "Sua denúncia também ficou protocolada aqui na ouvidoria para acompanhamento e fiscalização.")
+        if "ATENÇÃO" in (d.get("orientacao_externa") or ""):
+            linhas.append("⚡ *Risco elétrico:* fique longe do fio e do poste, não toque em nada e ligue já para a "
+                          "*Light (0800 021 0196)* e os *Bombeiros (193)*. Risco de desabamento: *Defesa Civil (199)*.")
+    elif d.get("esfera_final_roteada"):
+        linhas.append(f"📨 Encaminhamos sua denúncia para *{d['esfera_final_roteada']}*, "
                       "que é a responsável por esse tipo de caso.")
-    if d.get("nivel_urgencia") == "CRÍTICO":
+    if d.get("nivel_urgencia") == "CRÍTICO" and not externo:
         linhas.append("⚠️ Caso marcado como *CRÍTICO*. Se houver risco à vida agora, ligue *190* ou *192*.")
     linhas.append("Guarde o código: com ele você confere que sua denúncia não foi alterada.")
     linhas.append("Obrigada por ajudar a cuidar da cidade. 💚")

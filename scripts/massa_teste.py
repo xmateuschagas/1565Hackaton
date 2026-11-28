@@ -31,12 +31,19 @@ def enviar(esfera, texto):
     corpo = "".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
                     for k, v in (("esfera", esfera), ("texto", texto))) + f"--{b}--\r\n"
     req = urllib.request.Request(f"{BASE}/api/denuncias", data=corpo.encode(),
-                                 headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+                                 headers={"Content-Type": f"multipart/form-data; boundary={b}",
+                                          "User-Agent": "falaai-massa-teste/1.0"})
     with urllib.request.urlopen(req, timeout=180) as r:
         return json.load(r)
 
 
+CASOS.append(
+    ("Não sei",  # concessionária: deve ir para a Light, com alerta de emergência e urgência CRÍTICA
+     "Caiu um poste na Rua Barão de Mesquita 500, Tijuca, o bairro está sem luz e tem fio solto dando faísca na calçada."),
+)
+
 for esfera, texto in CASOS:
     d = enviar(esfera, texto)
     print(f"{d['protocolo']}: {d['esfera_informada_cidadao']} -> {d['esfera_final_roteada']} "
-          f"| {d['nivel_urgencia']} | {d['status']} | reroteada={d['houve_reroteamento']}")
+          f"| {d['nivel_urgencia']} | {d['status']} | reroteada={d['houve_reroteamento']}"
+          + (f" | externo={d['encaminhamento_externo']}" if d.get("encaminhamento_externo") else ""))

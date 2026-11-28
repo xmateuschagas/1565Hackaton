@@ -84,6 +84,7 @@ async def nova_denuncia(
     audio: UploadFile | None = File(None),
     imagem: UploadFile | None = File(None),
 ):
+    esfera = db.normalizar_esfera(esfera)  # aceita também os nomes antigos
     if esfera not in db.ESFERAS + [db.NAO_SEI]:
         raise HTTPException(422, f"Esfera inválida. Use uma de: {db.ESFERAS + [db.NAO_SEI]}")
     audio_path, _ = await _salvar(audio, "audio")

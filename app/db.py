@@ -9,7 +9,32 @@ from datetime import datetime, timedelta, timezone
 DB_PATH = os.getenv("DB_PATH", "/app/dados/ouvidoria.db")
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "/app/dados/uploads")
 
-ESFERAS = ["Saúde", "Segurança e Violência", "Meio Ambiente", "Obras e Infraestrutura"]
+ESFERAS = [
+    "Saúde (SMS)",
+    "Ordem Pública e Guarda Municipal (SEOP / GM-Rio)",
+    "Meio Ambiente e Limpeza Urbana (SMAC / Comlurb)",
+    "Conservação e Obras (SECONSERVA / SMO)",
+    "Iluminação Pública (Rioluz)",
+    "Transportes e Trânsito (SMTR / CET-Rio)",
+    "Educação (SME)",
+    "Assistência Social (SMAS)",
+    "Defesa Civil",
+    "Concessionária / Serviço Externo",
+]
+# nomes usados nas primeiras denúncias: continuam válidos na leitura e são convertidos na entrada
+ESFERAS_LEGADO = {
+    "Saúde": "Saúde (SMS)",
+    "Segurança e Violência": "Ordem Pública e Guarda Municipal (SEOP / GM-Rio)",
+    "Meio Ambiente": "Meio Ambiente e Limpeza Urbana (SMAC / Comlurb)",
+    "Obras e Infraestrutura": "Conservação e Obras (SECONSERVA / SMO)",
+}
+
+
+def normalizar_esfera(nome: str | None) -> str | None:
+    """Converte nomes antigos para os atuais; devolve o próprio nome se já for atual ou 'Não sei'."""
+    if not nome:
+        return nome
+    return ESFERAS_LEGADO.get(nome.strip(), nome.strip())
 NAO_SEI = "Não sei"
 URGENCIAS = ["BAIXO", "MÉDIO", "ALTO", "CRÍTICO"]
 
@@ -125,6 +150,12 @@ def init():
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     with conn() as c:
         c.executescript(SCHEMA)
+        # migrações retrocompatíveis: colunas novas fora do selo de integridade
+        for coluna in ("encaminhamento_externo TEXT", "orientacao_externa TEXT"):
+            try:
+                c.execute(f"ALTER TABLE denuncias ADD COLUMN {coluna}")
+            except sqlite3.OperationalError:
+                pass  # já existe
 
 
 @contextmanager

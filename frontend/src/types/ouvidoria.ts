@@ -48,6 +48,8 @@ export interface Denuncia {
   tem_foto?: boolean;
   trilha?: EventoTrilha[];
   email_enviado_para?: string | null;
+  encaminhamento_externo?: string | null;
+  orientacao_externa?: string | null;
   linha_do_tempo?: PassoLinhaTempo[];
 }
 

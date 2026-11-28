@@ -140,9 +140,9 @@ class DecisaoDoGestor(BancoLimpo):
     def test_reencaminhar_registra_na_trilha(self):
         d = db.criar_denuncia("Saúde", "lixo no córrego", None, None)
         db.atualizar_denuncia(d["id"], status="aguardando_gestor", esfera_final_roteada="Saúde")
-        novo = registro.decidir_denuncia(d["protocolo"], "reencaminhar", "Meio Ambiente", "é ambiental", "Gestora Teste")
+        novo = registro.decidir_denuncia(d["protocolo"], "reencaminhar", "Meio Ambiente", "é ambiental", "Gestora Teste")  # nome antigo é aceito
         self.assertEqual(novo["status"], "encaminhada")
-        self.assertEqual(novo["esfera_final_roteada"], "Meio Ambiente")
+        self.assertEqual(novo["esfera_final_roteada"], "Meio Ambiente e Limpeza Urbana (SMAC / Comlurb)")
         ev = [e for e in db.eventos(d["id"]) if e["acao"] == "decisao_humana_reencaminhar"]
         self.assertEqual(ev[0]["agente"], "Gestor (Gestora Teste)")
 

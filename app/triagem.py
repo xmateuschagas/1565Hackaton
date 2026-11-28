@@ -10,6 +10,7 @@ Fluxo (cada passo grava um evento na trilha de auditoria):
 """
 import mimetypes
 import os
+import re
 import subprocess
 
 from google.genai import types
@@ -21,15 +22,60 @@ from .security_integrity import AVISO_INJECTION, isolar_relato, mascarar_pii
 CONFIANCA_MINIMA = float(os.getenv("CONFIANCA_MINIMA", "0.6"))
 
 COMPETENCIAS = {
-    "Saúde": "Unidades de saúde, atendimento médico, falta de remédios, vigilância sanitária, focos de dengue, "
-             "surtos, saúde mental, riscos sanitários a pessoas.",
-    "Segurança e Violência": "Violência urbana, agressões, assaltos, tiroteios, violência doméstica, ameaças, "
-                             "tráfico, vandalismo, iluminação ligada a insegurança, Guarda Municipal.",
-    "Meio Ambiente": "Descarte irregular de lixo ou resíduos, poluição de rios e córregos, desmatamento, poda e queda "
-                     "de árvores, maus-tratos a animais, queimadas, esgoto a céu aberto em área natural.",
-    "Obras e Infraestrutura": "Buracos em vias, calçadas, bueiros, drenagem, alagamentos, iluminação pública queimada, "
-                              "pontes, encostas, sinalização, obras paradas.",
+    "Saúde (SMS)": "Clínicas da Família, UPAs e hospitais municipais, falta de médico ou remédio, vigilância sanitária, "
+                   "focos de dengue, surtos, riscos sanitários a pessoas.",
+    "Ordem Pública e Guarda Municipal (SEOP / GM-Rio)": "Desordem urbana, comércio ambulante irregular, ocupação de "
+        "calçada, perturbação do sossego, vandalismo de bens públicos, apoio da Guarda Municipal. Crime em andamento "
+        "também é avisado à polícia (190).",
+    "Meio Ambiente e Limpeza Urbana (SMAC / Comlurb)": "Lixo acumulado, coleta, entulho, descarte irregular de "
+        "resíduos (inclusive hospitalar), poluição de rios e córregos, poda e queda de árvores, maus-tratos a animais, "
+        "queimadas.",
+    "Conservação e Obras (SECONSERVA / SMO)": "Buracos em ruas, calçadas quebradas, bueiros e ralos entupidos, drenagem "
+        "e alagamentos, pontes, muros públicos, obras paradas ou mal sinalizadas.",
+    "Iluminação Pública (Rioluz)": "SOMENTE lâmpada de poste, praça, túnel ou viaduto apagada, queimada ou acesa de dia. "
+        "Não inclui falta de luz em casas, queda de poste nem fio partido ou energizado (isso é da Light).",
+    "Transportes e Trânsito (SMTR / CET-Rio)": "Ônibus, BRT, VLT, vans, ponto de ônibus, semáforo com defeito, "
+        "sinalização de trânsito, engarrafamento, estacionamento irregular, faixa de pedestre.",
+    "Educação (SME)": "Escolas e creches municipais: estrutura, merenda, falta de professor, segurança na porta da escola.",
+    "Assistência Social (SMAS)": "Pessoa em situação de rua, criança ou idoso em vulnerabilidade, abandono, "
+        "violência doméstica, acesso a programas sociais.",
+    "Defesa Civil": "Risco de desabamento, deslizamento de encosta, rachaduras graves em imóvel, estrutura ameaçando cair.",
+    "Concessionária / Serviço Externo": "Problemas atendidos por empresas ou órgãos fora da prefeitura: falta de energia "
+        "em imóveis, queda de poste, fio partido ou energizado, transformador (Light); falta de água, vazamento de "
+        "água ou esgoto da rede (Águas do Rio / Iguá / Rio+Saneamento); vazamento de gás encanado (Naturgy); "
+        "emergência com risco imediato à vida ou crime em andamento (Bombeiros 193 / Polícia 190 / SAMU 192).",
 }
+
+# Catálogo fixo: o telefone e a orientação vêm do código, nunca da IA.
+CONCESSIONARIAS = {
+    "Light": {"telefone": "0800 021 0196 (WhatsApp: (21) 99981-6059)",
+              "temas": "falta de luz, queda de poste, fio energizado ou partido, transformador"},
+    "Águas do Rio": {"telefone": "0800 195 0 195 (na Barra e em Jacarepaguá, Iguá: 0800 400 0509; "
+                                 "na Zona Oeste, Rio+Saneamento: 0800 772 1025)",
+                     "temas": "falta de água, vazamento de água ou esgoto"},
+    "Naturgy": {"telefone": "0800 024 0197", "temas": "vazamento de gás encanado"},
+    "Defesa Civil": {"telefone": "199", "temas": "risco de desabamento, deslizamento ou queda de estrutura"},
+    "Bombeiros / Emergência": {"telefone": "193 (Bombeiros) / 190 (Polícia) / 192 (SAMU)",
+                               "temas": "risco imediato à vida, fio pegando fogo, crime em andamento"},
+}
+EXTERNOS = list(CONCESSIONARIAS)
+RX_RISCO_ELETRICO = re.compile(r"fa[ií]sca|energizad|choque|pegando fogo|em chamas|fio\s+(solto|partido|ca[ií]do|"
+                               r"arrebentado|no ch[aã]o)|poste\s+(ca[ií]d|caiu|tombad)|caiu\s+(um|o)\s+poste", re.I)
+
+
+def orientacao_externa(nome: str, risco_eletrico: bool = False) -> str | None:
+    """Texto de orientação ao cidadão montado a partir do catálogo fixo."""
+    c = CONCESSIONARIAS.get(nome)
+    if not c:
+        return None
+    texto = (f"Esse tipo de problema ({c['temas']}) é atendido diretamente por {nome}. "
+             f"Para resolver mais rápido, acione agora: {c['telefone']}. "
+             "Sua denúncia também ficou protocolada na ouvidoria para acompanhamento e fiscalização.")
+    if risco_eletrico:
+        texto += (" ATENÇÃO: com fio energizado ou poste caído, mantenha distância, não toque em nada e ligue já para "
+                  "a Light (0800 021 0196) e para os Bombeiros (193). Se houver risco de desabamento, Defesa Civil (199).")
+    return texto
+
 
 GUIA_URGENCIA = (
     "CRÍTICO: risco imediato à vida ou integridade, crianças/idosos expostos, crime em andamento, material "
@@ -49,6 +95,8 @@ SCHEMA_RECEPTOR = {
         "nivel_urgencia": {"type": "string", "enum": db.URGENCIAS},
         "confianca": {"type": "number", "description": "0 a 1: quão seguro você está da avaliação de competência."},
         "inconsistencias": {"type": "string", "description": "Contradições entre texto, áudio e foto. Vazio se nenhuma."},
+        "encaminhamento_externo": {"type": "string", "enum": [""] + EXTERNOS,
+                                   "description": "Empresa/órgão externo que atende diretamente o problema; '' se for da prefeitura."},
     },
     "required": ["transcricao_audio", "descricao_imagem", "sintese_fatos", "localizacao_identificada",
                  "pertence_a_minha_esfera", "justificativa", "nivel_urgencia", "confianca", "inconsistencias"],
@@ -62,8 +110,10 @@ SCHEMA_ROTEADOR = {
         "esferas_alerta": {"type": "array", "items": {"type": "string", "enum": db.ESFERAS},
                            "description": "Outras secretarias que devem ser alertadas (pode ser vazio)."},
         "confianca": {"type": "number"},
+        "encaminhamento_externo": {"type": "string", "enum": [""] + EXTERNOS,
+                                   "description": "'' quando for competência da prefeitura; senão o nome exato do catálogo."},
     },
-    "required": ["esfera_final_roteada", "motivo_roteamento", "esferas_alerta", "confianca"],
+    "required": ["esfera_final_roteada", "motivo_roteamento", "esferas_alerta", "confianca", "encaminhamento_externo"],
 }
 
 SCHEMA_REVISOR = {
@@ -122,7 +172,7 @@ def _sistema_esfera(esfera: str) -> str:
 
 def processar(did: int) -> dict:
     d = db.obter_denuncia(did)
-    esfera_origem = d["esfera_informada_cidadao"]
+    esfera_origem = db.normalizar_esfera(d["esfera_informada_cidadao"])
     try:
         # ---- 1. Agente Receptor (ótica da esfera escolhida pelo cidadão) ----
         nao_sabe = esfera_origem == db.NAO_SEI
@@ -160,12 +210,17 @@ def processar(did: int) -> dict:
         esfera_final, motivo, alertas, confianca = esfera_origem, rec["justificativa"], [], rec["confianca"]
         urgencia = rec["nivel_urgencia"]
         conflito = None
+        externo = rec.get("encaminhamento_externo") or ""
 
         # ---- 2. Roteador Semântico (só se o receptor recusou) ----
         if not rec["pertence_a_minha_esfera"]:
             rot = gerar_json(
                 "Você é o Roteador Semântico da ouvidoria municipal. Decida qual secretaria tem competência "
                 "PRIMÁRIA sobre o caso e quais devem ser alertadas. " + AVISO_INJECTION + "\n"
+                "Se o problema é atendido por uma concessionária ou órgão externo, use a esfera "
+                "'Concessionária / Serviço Externo' (ou 'Defesa Civil') e preencha encaminhamento_externo com um de: "
+                + "; ".join(f"{k} ({v['temas']})" for k, v in CONCESSIONARIAS.items()) + ". "
+                "Lâmpada de poste apagada é Rioluz (prefeitura), não Light.\n"
                 + "\n".join(f"- {k}: {v}" for k, v in COMPETENCIAS.items()),
                 [f"Esfera escolhida pelo cidadão: {esfera_origem}\n"
                  f"Parecer do agente de {esfera_origem}: {rec['justificativa']}\n\n{pacote}"],
@@ -173,6 +228,7 @@ def processar(did: int) -> dict:
             )
             db.log(did, "Roteador Semântico", "reclassificacao", rot)
             esfera_final, motivo = rot["esfera_final_roteada"], rot["motivo_roteamento"]
+            externo = rot.get("encaminhamento_externo") or externo
             alertas = [e for e in rot["esferas_alerta"] if e != esfera_final]
             confianca = min(confianca, rot["confianca"])
 
@@ -188,6 +244,24 @@ def processar(did: int) -> dict:
                 urgencia = rev["nivel_urgencia_revisado"]
                 if not rev["aceita"]:
                     conflito = f"Agente de {esfera_final} recusou o encaminhamento: {rev['comentario']}"
+
+        # ---- encaminhamento externo: telefone e orientação vêm do catálogo, não da IA ----
+        texto_todo = " ".join([d.get("relato_texto") or "", rec.get("transcricao_audio") or "",
+                               rec.get("descricao_imagem") or "", rec.get("sintese_fatos") or ""])
+        risco_eletrico = bool(RX_RISCO_ELETRICO.search(texto_todo))
+        if externo not in CONCESSIONARIAS:
+            externo = ""
+        if risco_eletrico and externo in ("", "Bombeiros / Emergência") and esfera_final in (
+                "Concessionária / Serviço Externo", "Iluminação Pública (Rioluz)"):
+            externo = "Light"  # fio energizado/poste caído nunca é só lâmpada queimada
+        if externo == "Light" and risco_eletrico:
+            urgencia = "CRÍTICO"
+            if esfera_final == "Iluminação Pública (Rioluz)":
+                esfera_final = "Concessionária / Serviço Externo"
+        orientacao = orientacao_externa(externo, risco_eletrico and externo == "Light") if externo else None
+        if externo:
+            db.log(did, "Catálogo de Serviços Externos", "orientacao_externa",
+                   {"encaminhamento_externo": externo, "risco_eletrico": risco_eletrico})
 
         # ---- 4. Política de revisão humana ----
         motivos_humanos = []
@@ -206,6 +280,8 @@ def processar(did: int) -> dict:
             status=status,
             esfera_final_roteada=esfera_final,
             houve_reroteamento=int(esfera_final != esfera_origem and not nao_sabe),
+            encaminhamento_externo=externo or None,
+            orientacao_externa=orientacao,
             motivo_roteamento=motivo,
             esferas_alerta=alertas,
             nivel_urgencia=urgencia,

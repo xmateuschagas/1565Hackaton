@@ -26,6 +26,7 @@ def _corpo(d: dict) -> tuple[str, str]:
         ("O que foi relatado", d.get("sintese_fatos")),
         ("Endereço", d.get("onde") or d.get("localizacao_identificada")),
         ("Quando", d.get("quando")),
+        ("Atendimento direto", d.get("orientacao_externa")),
     ]
     texto = "Olá! Sua denúncia foi registrada na ouvidoria Fala Aí.\n\n" + "\n".join(
         f"{k}: {v}" for k, v in linhas if v) + (

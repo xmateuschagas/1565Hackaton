@@ -13,6 +13,7 @@ export default function DetalheDenuncia({ d }: { d: Denuncia }) {
       </div>
       <div><b>Secretaria:</b> {d.esfera_final_roteada ?? "—"}<br /><b>Fatos:</b> {d.sintese_fatos ?? "—"}<br /><b>Local:</b> {d.localizacao_identificada ?? "—"}</div>
       <AvisoReroteamento d={d} />
+      {d.orientacao_externa && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">☎️ <b>{d.encaminhamento_externo}:</b> {d.orientacao_externa}</p>}
       {!!d.esferas_alerta?.length && <p className="text-slate-600">Também alertadas: {d.esferas_alerta.join(", ")}</p>}
       {d.status === "aguardando_gestor" && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">⏳ {d.motivo_revisao_humana}</p>}
       {d.relato_texto && <p className="whitespace-pre-line text-slate-600"><b>Relato (sanitizado LGPD):</b> {d.relato_texto}</p>}
