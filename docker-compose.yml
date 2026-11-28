@@ -4,4 +4,6 @@ services:
     build: .
     env_file: .env
     ports: ["8000:8000"]
-    volumes: ["./dados:/app/dados"]
+    volumes: ["falaai_dados:/app/dados"]
+volumes:
+  falaai_dados:

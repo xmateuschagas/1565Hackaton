@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import threading
+from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -135,7 +136,8 @@ def _row(r):
 _lock_cadeia = threading.Lock()
 
 
-def criar_denuncia(esfera: str, texto: str, audio_path: str | None, imagem_path: str | None, **extra) -> dict:
+def criar_denuncia(esfera: str, texto: str, audio_path: str | None, imagem_path: str | None,
+                   *, sessao_chat: dict | None = None, **extra) -> dict:
     """Insere e sela a denúncia. O lock garante que dois registros não peguem o mesmo hash_anterior."""
     from .security_integrity import GENESIS, selar
     with _lock_cadeia, conn() as c:
@@ -151,6 +153,9 @@ def criar_denuncia(esfera: str, texto: str, audio_path: str | None, imagem_path:
         did = cur.lastrowid
         protocolo = f"DEN-{datetime.now().year}-{did:04d}"
         c.execute("UPDATE denuncias SET protocolo=? WHERE id=?", (protocolo, did))
+        if sessao_chat:
+            _salvar_sessao(c, {**sessao_chat, "status": "finalizada", "protocolo": protocolo,
+                               "dados": {}, "historico": []})
     return obter_denuncia(did)
 
 
@@ -297,10 +302,9 @@ def obter_sessao(session_id: str, canal: str = "web") -> dict:
     return s
 
 
-def salvar_sessao(s: dict) -> dict:
+def _salvar_sessao(c, s: dict):
     s["atualizado_em"] = agora()
-    with conn() as c:
-        c.execute(
+    c.execute(
             "INSERT INTO sessoes_chat (session_id, canal, historico, dados, audio_path, imagem_path, exif_removido,"
             " status, protocolo, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(session_id) DO UPDATE SET canal=excluded.canal, historico=excluded.historico,"
@@ -310,10 +314,32 @@ def salvar_sessao(s: dict) -> dict:
             (s["session_id"], s["canal"], json.dumps(s["historico"], ensure_ascii=False),
              json.dumps(s["dados"], ensure_ascii=False), s.get("audio_path"), s.get("imagem_path"),
              int(bool(s.get("exif_removido"))), s["status"], s.get("protocolo"), s["atualizado_em"]),
-        )
+    )
+
+
+def salvar_sessao(s: dict) -> dict:
+    with conn() as c:
+        _salvar_sessao(c, s)
     return s
 
 
 def resetar_sessao(session_id: str):
     with conn() as c:
+        r = c.execute("SELECT status, audio_path, imagem_path FROM sessoes_chat WHERE session_id=?",
+                      (session_id,)).fetchone()
         c.execute("DELETE FROM sessoes_chat WHERE session_id=?", (session_id,))
+    if r and r["status"] == "coletando":
+        for caminho in (r["audio_path"], r["imagem_path"]):
+            if caminho:
+                apagar_rascunho(caminho)
+
+
+def apagar_rascunho(caminho):
+    if not caminho:
+        return
+    arquivo = Path(caminho).resolve()
+    if arquivo.parent == Path(UPLOAD_DIR).resolve():
+        try:
+            arquivo.unlink(missing_ok=True)
+        except OSError:
+            pass

@@ -1,231 +1,200 @@
-"""Agente Atendente conversacional (chat web e WhatsApp).
-
-Conduz o cidadão com uma pergunta curta por vez até ter o essencial e então dispara
-o MESMO pipeline do formulário (registro.registrar): blindagem LGPD, selo e triagem multiagente.
-
-Privacidade:
-- Todo texto do cidadão passa por mascarar_pii() antes de ir ao modelo.
-- O contato (telefone/e-mail para retorno) é capturado pelo código e NUNCA vai ao modelo.
-"""
-import mimetypes
+"""Coleta conversacional compartilhada pelo portal e pela ponte de WhatsApp."""
+import json
+import logging
+import os
 import re
+from threading import Lock
 
-from google.genai import types
-
-from . import db, registro
-from .llm import gerar_json
+from . import db, llm, registro, triagem
 from .security_integrity import AVISO_INJECTION, formatar_codigo, isolar_relato, mascarar_pii
 
-CANCELAR = {"#sair", "#cancelar"}
-CAMPOS = ("esfera", "texto", "onde", "quando", "risco_imediato", "anonimato")
-ESFERAS_OK = db.ESFERAS + [db.NAO_SEI]
-
-SCHEMA = {
-    "type": "object",
+_LOG = logging.getLogger(__name__)
+_LOCKS = [Lock() for _ in range(64)]
+_FIELDS = ("texto", "onde", "quando", "risco_imediato", "esfera", "contato")
+_QUESTIONS = {
+    "texto": ("O que aconteceu? Pode enviar texto, foto ou áudio.", []),
+    "onde": ("Onde aconteceu? Informe o endereço ou um ponto de referência.", []),
+    "quando": ("Quando aconteceu?", ["Hoje", "Ontem", "Não sei quando"]),
+    "risco_imediato": ("Há alguém em perigo agora?", ["Sim", "Não", "Não sei"]),
+    "esfera": ("Tem um palpite de qual secretaria pode ajudar?", [*db.ESFERAS, db.NAO_SEI]),
+    "contato": ("Quer permanecer anônimo ou deixar um contato para retorno?", ["Permanecer anônimo"]),
+}
+_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["resposta_cidadao", "opcoes_rapidas", "dados_atualizados", "pronto_para_registrar"],
     "properties": {
-        "resposta_cidadao": {"type": "string", "description": "Próxima fala ao cidadão: curta, acolhedora, UMA pergunta."},
-        "opcoes_rapidas": {"type": "array", "items": {"type": "string"},
-                           "description": "Até 5 respostas prontas para botões. Vazio se for pergunta aberta."},
-        "dados_atualizados": {
-            "type": "object",
-            "properties": {
-                "esfera": {"type": "string", "enum": ESFERAS_OK + [""],
-                           "description": "Palpite do cidadão sobre a secretaria; '' se ainda não perguntado."},
-                "texto": {"type": "string", "description": "O que aconteceu, nas palavras do cidadão, consolidado."},
-                "onde": {"type": "string"},
-                "quando": {"type": "string"},
-                "risco_imediato": {"type": "string", "description": "'Sim: …' ou 'Não'. '' se ainda não respondido."},
-                "anonimato": {"type": "string", "enum": ["anonimo", "identificado", ""],
-                              "description": "'identificado' só se o cidadão quiser receber retorno."},
-            },
-            "required": list(CAMPOS),
-        },
+        "resposta_cidadao": {"type": "string"}, "opcoes_rapidas": {"type": "array", "items": {"type": "string"}},
+        "dados_atualizados": {"type": "object", "additionalProperties": False, "required": list(_FIELDS),
+                              "properties": {key: {"type": ["string", "null"]} for key in _FIELDS}},
         "pronto_para_registrar": {"type": "boolean"},
     },
-    "required": ["resposta_cidadao", "opcoes_rapidas", "dados_atualizados", "pronto_para_registrar"],
 }
-
-SISTEMA = (
-    "Você é o Atendente da ouvidoria municipal 'Fala Aí'. Conversa com cidadãos (web ou WhatsApp) para registrar "
-    "uma denúncia. Seja acolhedor, simples e breve (máx. 2 frases), em português do Brasil.\n"
-    "Colete, fazendo UMA pergunta curta por vez, nesta ordem de prioridade:\n"
-    "1. O que está acontecendo (texto, áudio ou foto).\n"
-    "2. Onde (rua, bairro, ponto de referência).\n"
-    "3. Quando (agora, hoje, há dias, recorrente).\n"
-    "4. Se há alguém em perigo agora (risco imediato).\n"
-    "5. Palpite de secretaria (opcional: Saúde, Segurança e Violência, Meio Ambiente, Obras e Infraestrutura ou "
-    "Não sei). Explique que é só um palpite e que os agentes conferem.\n"
-    "6. Se prefere ficar anônimo ou deixar contato para retorno (anônimo é o padrão recomendado).\n"
-    "Regras:\n"
-    "- Se o cidadão mandar várias informações de uma vez (ou áudio/foto), extraia tudo e pergunte só o que falta.\n"
-    "- Em dados_atualizados devolva o estado COMPLETO e atualizado de todos os campos ('' para o que falta).\n"
-    "- Nunca peça CPF, nome completo ou documentos. Dados pessoais aparecem mascarados ([CPF_PROTEGIDO]); "
-    "não tente reconstruí-los.\n"
-    "- Se houver risco à vida agora, oriente ligar 190 (polícia) ou 192 (SAMU) e continue o registro.\n"
-    "- Se 'anonimato' for 'identificado', a pergunta seguinte deve pedir telefone ou e-mail para retorno.\n"
-    "- pronto_para_registrar=true somente quando tiver o que aconteceu, onde, risco imediato e a escolha de "
-    "anonimato (e, se identificado, o contato já tiver sido informado). Nesse caso a resposta_cidadao deve "
-    "apenas avisar que vai registrar agora.\n"
-    "- Use opcoes_rapidas para perguntas fechadas (ex.: ['Agora', 'Hoje mais cedo', 'Há dias', 'Recorrente']).\n"
-    f"{AVISO_INJECTION}"
-)
-
-ABERTURA = ("Olá! Aqui é o *Fala Aí*, a ouvidoria da prefeitura. 👋\n"
-            "Me conta: *o que está acontecendo?* Pode escrever, mandar áudio ou foto.\n"
-            "_Digite #sair a qualquer momento para cancelar._")
+_INTRO = "Oi! Sou o atendente da ouvidoria. O que aconteceu? Você pode escrever, mandar uma foto ou gravar um áudio."
+_ENCERRAR = {"#sair", "#cancelar"}
+_INICIO_WA = re.compile(r"^#(?:ouvidoria|falaai)(?:\s+|$)", re.I)
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_TELEFONE = re.compile(r"(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?(?:9\s?)?\d{4}[-\s]?\d{4}\b")
 
 
-def _resultado(sessao, resposta, opcoes=None, denuncia=None):
-    return {"session_id": sessao["session_id"], "resposta": resposta, "opcoes_rapidas": opcoes or [],
-            "status": sessao["status"], "protocolo": sessao.get("protocolo"), "dados": _dados_publicos(sessao),
-            "denuncia": denuncia}
+def _lock(session_id):
+    return _LOCKS[hash(session_id) % len(_LOCKS)]
 
 
-def _dados_publicos(sessao):
-    d = dict(sessao.get("dados") or {})
-    if d.get("contato"):
-        d["contato"] = "informado (guardado só com a ouvidoria)"
-    d["tem_audio"] = bool(sessao.get("audio_path"))
-    d["tem_foto"] = bool(sessao.get("imagem_path"))
-    return d
-
-
-def _parece_contato(msg: str) -> bool:
-    return bool(re.search(r"@|\d{4}[-\s]?\d{4}", msg or ""))
-
-
-def _midia(caminho: str, tipo: str):
-    mime = mimetypes.guess_type(caminho)[0] or ("audio/ogg" if tipo == "audio" else "image/jpeg")
-    if tipo == "audio":
-        from .triagem import _parte_audio
-        return _parte_audio(caminho)
-    with open(caminho, "rb") as f:
-        return types.Part.from_bytes(data=f.read(), mime_type=mime)
-
-
-def _consolidar_resposta(d: dict) -> str:
-    integ = (d.get("integridade") or {})
-    cod = integ.get("codigo_verificacao") or formatar_codigo(d.get("hash_registro", "0" * 12))
-    status = {"aguardando_gestor": "Em análise prioritária pelo gestor",
-              "encaminhada": "Encaminhada à secretaria", "erro": "Recebida (triagem manual)"}.get(d["status"], d["status"])
-    linhas = [
-        "✅ *Denúncia registrada!*",
-        f"*Protocolo:* {d['protocolo']}",
-        f"*Código de verificação:* {cod}",
-        f"*Secretaria:* {d.get('esfera_final_roteada') or 'em definição'}",
-        f"*Status:* {status}",
-    ]
-    if d.get("houve_reroteamento"):
-        linhas.append(f"🔀 Seu palpite era _{d['esfera_informada_cidadao']}_, mas o caso é de "
-                      f"*{d['esfera_final_roteada']}*.")
-    if d.get("nivel_urgencia") == "CRÍTICO":
-        linhas.append("⚠️ Caso marcado como *CRÍTICO*. Se houver risco à vida agora, ligue *190* ou *192*.")
-    linhas.append("Guarde o código: com ele você confere que sua denúncia não foi alterada.")
-    return "\n".join(linhas)
-
-
-def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str | None = None,
-              imagem_path: str | None = None, exif_removido: bool = False) -> dict:
-    msg = (mensagem or "").strip()
-    sessao = db.obter_sessao(session_id, canal)
-
-    if msg.lower() in CANCELAR:
+def resetar(session_id):
+    with _lock(session_id):
         db.resetar_sessao(session_id)
-        s = db._sessao_vazia(session_id, canal)
-        return _resultado(s, "Tudo bem, cancelei este atendimento e apaguei o que você tinha enviado. "
-                             "Quando quiser, é só mandar uma nova mensagem. 🙏")
+    return {"ok": True}
 
-    if sessao["status"] == "finalizada":  # nova conversa depois de uma denúncia concluída
-        db.resetar_sessao(session_id)
-        sessao = db._sessao_vazia(session_id, canal)
 
-    if not msg and not audio_path and not imagem_path:
-        if not sessao["historico"]:
-            sessao["historico"].append({"role": "atendente", "text": ABERTURA})
-            db.salvar_sessao(sessao)
-        return _resultado(sessao, ABERTURA if len(sessao["historico"]) <= 1 else sessao["historico"][-1]["text"])
+def _retorno(session_id, texto, opcoes=(), denuncia=None):
+    return {"session_id": session_id, "resposta": texto, "opcoes_rapidas": list(opcoes),
+            "status": "finalizada" if denuncia else "coletando",
+            "protocolo": denuncia["protocolo"] if denuncia else None,
+            "dados": {}, "denuncia": registro.contrato(denuncia) if denuncia else None}
 
-    dados = sessao["dados"]
-    novos_anexos = []
-    if audio_path:
-        sessao["audio_path"] = audio_path
-        novos_anexos.append(("audio", audio_path))
-    if imagem_path:
-        sessao["imagem_path"] = imagem_path
-        sessao["exif_removido"] = bool(exif_removido)
-        novos_anexos.append(("foto", imagem_path))
 
-    # Contato: capturado pelo código quando o cidadão escolheu se identificar. Nunca vai ao modelo.
-    if dados.get("anonimato") == "identificado" and not dados.get("contato") and _parece_contato(msg):
-        dados["contato"] = msg[:200]
-        texto_para_ia = "[CONTATO INFORMADO E GUARDADO PELA OUVIDORIA]"
-    else:
-        texto_para_ia, _ = mascarar_pii(msg)
+def _comprovante(session_id, d):
+    codigo = formatar_codigo(d["hash_registro"])
+    destino = d["esfera_final_roteada"] or "A definir"
+    status = {"aguardando_gestor": "Aguardando gestor", "encaminhada": "Encaminhada",
+              "processando": "Recebida, em triagem", "erro": "Recebida, triagem indisponível"}.get(d["status"], d["status"])
+    return _retorno(session_id, f"Denúncia registrada.\n*Protocolo:* {d['protocolo']}\n"
+                    f"*Código de Verificação:* {codigo}\n*Secretaria:* {destino}\n*Status:* {status}", denuncia=d)
 
-    anexos_txt = " ".join(f"[{t} anexado]" for t, _ in novos_anexos)
-    sessao["historico"].append({"role": "cidadao", "text": (texto_para_ia + " " + anexos_txt).strip()})
 
-    # ---- chamada ao modelo ----
-    conversa = "\n".join(
-        (f"Cidadão: {isolar_relato(h['text'])}" if h["role"] == "cidadao" else f"Atendente: {h['text']}")
-        for h in sessao["historico"][-16:]
+def _pendencia(dados, sessao):
+    for campo in _FIELDS:
+        if campo == "texto" and (sessao.get("audio_path") or sessao.get("imagem_path")):
+            continue
+        if campo not in dados:
+            return campo
+    return None
+
+
+def _normalizar(campo, valor):
+    if not isinstance(valor, str) or not valor.strip():
+        return None
+    valor = mascarar_pii(valor.strip()[:4000])[0]
+    if campo == "esfera":
+        return next((item for item in [*db.ESFERAS, db.NAO_SEI] if item.casefold() == valor.casefold()), None)
+    if campo == "risco_imediato" and not re.match(r"^(sim|n[aã]o|n[aã]o sei|incerto)\b", valor, re.I):
+        return None
+    return valor
+
+
+def _extrair(mensagem, dados, sessao, arquivos_novos):
+    if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
+        return {}
+    contexto = {key: value for key, value in dados.items() if key != "contato"}
+    partes = [f"Campos já coletados: {json.dumps(contexto, ensure_ascii=False)}\n"
+              f"Campo aguardado: {_pendencia(dados, sessao)}\nMensagem: {isolar_relato(mensagem)}"]
+    sistema = (
+        "Você é o atendente da ouvidoria. Extraia todos os campos efetivamente informados e use null para os ausentes. "
+        "Uma mensagem pode responder a várias perguntas. Não invente nenhum dado. "
+        "O cidadão pode dizer que não sabe quando, não tem palpite de esfera ou não sabe se há risco. "
+        "Para risco, normalize a resposta para Sim, Não ou Não sei, preservando detalhe se houver. "
+        "Para esfera, use apenas as opções oficiais: " + ", ".join([*db.ESFERAS, db.NAO_SEI]) + ". "
+        "Faça apenas uma pergunta curta sobre o primeiro campo faltante. "
+        "Em contato indique só se o cidadão mencionou anonimato ou quis fornecer contato; nunca reproduza contato pessoal. "
+        + AVISO_INJECTION
     )
-    estado = {k: dados.get(k, "") for k in CAMPOS}
-    estado["contato_informado"] = bool(dados.get("contato"))
-    estado["tem_audio"] = bool(sessao.get("audio_path"))
-    estado["tem_foto"] = bool(sessao.get("imagem_path"))
-    partes = [f"Estado atual da coleta: {estado}\n\nConversa até agora:\n{conversa}"]
-    for tipo, caminho in novos_anexos:
-        partes += [f"{tipo.capitalize()} enviado agora pelo cidadão:", _midia(caminho, "audio" if tipo == "audio" else "foto")]
-    partes.append("Atualize os dados e escreva a próxima fala.")
-
     try:
-        r = gerar_json(SISTEMA, partes, SCHEMA, temperatura=0.3)
-    except Exception:  # noqa: BLE001
-        db.salvar_sessao(sessao)
-        return _resultado(sessao, "Desculpe, tive uma instabilidade agora. Pode repetir a última mensagem?")
+        if arquivos_novos[0]:
+            partes.append(triagem._parte_audio(arquivos_novos[0]))
+        if arquivos_novos[1]:
+            partes.append(triagem._parte_imagem(arquivos_novos[1]))
+        resposta = llm.gerar_json(sistema, partes, _SCHEMA)
+        if (isinstance(resposta, dict) and isinstance(resposta.get("dados_atualizados"), dict)
+                and isinstance(resposta.get("resposta_cidadao"), str) and type(resposta.get("pronto_para_registrar")) is bool
+                and isinstance(resposta.get("opcoes_rapidas"), list)
+                and all(isinstance(opcao, str) for opcao in resposta["opcoes_rapidas"])):
+            return resposta["dados_atualizados"]
+    except Exception:
+        _LOG.warning("Extração do atendente indisponível; continuando com perguntas guiadas")
+    return {}
 
-    for k, v in (r.get("dados_atualizados") or {}).items():
-        if k in CAMPOS and isinstance(v, str) and v.strip():
-            dados[k] = v.strip()
-    sessao["dados"] = dados
 
-    tem_conteudo = bool(dados.get("texto") or sessao.get("audio_path") or sessao.get("imagem_path"))
-    falta_contato = dados.get("anonimato") == "identificado" and not dados.get("contato")
-    falta_anonimato = dados.get("anonimato") not in ("anonimo", "identificado")
-    pronto = bool(r.get("pronto_para_registrar")) and tem_conteudo and not falta_contato and not falta_anonimato
+def _capturar_contato(mensagem, dados, campo):
+    if re.search(r"\b(?:an[oô]nim[oa]|sem contato|prefiro n[aã]o)\b", mensagem, re.I):
+        dados["contato"] = ""
+    elif campo == "contato" or re.search(r"\b(?:meu contato|pode me contatar|para retorno)\b", mensagem, re.I):
+        # CPF/CNPJ não são aceitos como contato. O valor é separado antes de qualquer chamada à IA.
+        email = _EMAIL.search(mensagem)
+        tel = _TELEFONE.fullmatch(mensagem.strip())
+        if email:
+            dados["contato"] = email[0][:200]
+        elif tel:
+            digits = re.sub(r"\D", "", tel[0])
+            if 10 <= len(digits) <= 13 and not (len(digits) == 11 and digits[2] != "9"):
+                dados["contato"] = tel[0][:200]
 
-    if not pronto:
-        resposta, opcoes = r["resposta_cidadao"], r.get("opcoes_rapidas")
-        # travas determinísticas: o modelo não registra sem a escolha de anonimato e sem o contato pedido
-        if r.get("pronto_para_registrar") and falta_anonimato:
-            resposta = ("Antes de registrar: você prefere ficar *anônimo* (recomendado) ou quer deixar um contato "
-                        "para receber retorno?")
-            opcoes = ["Anônimo", "Quero receber retorno"]
-        elif r.get("pronto_para_registrar") and falta_contato:
-            resposta = "Para te dar retorno, me passa um *telefone ou e-mail*? (Fica só com a ouvidoria.)"
-            opcoes = []
-        sessao["historico"].append({"role": "atendente", "text": resposta})
-        db.salvar_sessao(sessao)
-        return _resultado(sessao, resposta, opcoes)
 
-    # ---- registrar: mesmo pipeline do formulário ----
-    textos_cidadao = [h["text"] for h in sessao["historico"] if h["role"] == "cidadao"
-                      and not h["text"].startswith("[CONTATO")]
-    relato = dados.get("texto") or ""
-    relato_completo = relato + ("\n\nMensagens do cidadão:\n- " + "\n- ".join(textos_cidadao) if textos_cidadao else "")
-    d = registro.registrar(
-        esfera=dados.get("esfera") if dados.get("esfera") in ESFERAS_OK else db.NAO_SEI,
-        texto=relato_completo, onde=dados.get("onde", ""), quando=dados.get("quando", ""),
-        risco_imediato=dados.get("risco_imediato", ""),
-        contato=dados.get("contato", "") if dados.get("anonimato") == "identificado" else "",
-        audio_path=sessao.get("audio_path"), imagem_path=sessao.get("imagem_path"),
-        exif=bool(sessao.get("exif_removido")),
-        canal="Canal WhatsApp" if canal == "whatsapp" else "Chat Cidadão",
-    )
-    contrato = registro.contrato(d)
-    resposta = _consolidar_resposta(contrato | {"hash_registro": d.get("hash_registro")})
-    sessao["status"], sessao["protocolo"] = "finalizada", d["protocolo"]
-    sessao["historico"].append({"role": "atendente", "text": resposta})
-    db.salvar_sessao(sessao)
-    return _resultado(sessao, resposta, ["Fazer outra denúncia"], denuncia=contrato)
+def conversar(session_id, canal, mensagem="", audio_path=None, imagem_path=None, exif_removido=False):
+    mensagem = mensagem.strip()[:4000]
+    with _lock(session_id):
+        sessao = db.obter_sessao(session_id, canal)
+        ativa = bool(sessao["historico"]) and sessao["status"] == "coletando"
+        exige_gatilho = canal == "whatsapp" and os.getenv("WHATSAPP_REQUIRE_TRIGGER", "").casefold() in ("1", "true", "sim")
+        if mensagem.casefold() in _ENCERRAR:
+            db.resetar_sessao(session_id)
+            db.apagar_rascunho(audio_path)
+            db.apagar_rascunho(imagem_path)
+            return _retorno(session_id, "Conversa cancelada. Envie #ouvidoria para começar de novo." if canal == "whatsapp"
+                            else "Conversa cancelada. " + _INTRO)
+        gatilho = _INICIO_WA.match(mensagem) if canal == "whatsapp" else None
+        if sessao["status"] == "finalizada" and gatilho:
+            db.resetar_sessao(session_id)
+            sessao = db._sessao_vazia(session_id, canal)
+        if gatilho:
+            mensagem = mensagem[gatilho.end():].strip()
+        elif exige_gatilho and not ativa:
+            return _retorno(session_id, "")
+        if sessao["status"] == "finalizada":
+            db.apagar_rascunho(audio_path)
+            db.apagar_rascunho(imagem_path)
+            denuncia = db.obter_por_protocolo(sessao["protocolo"])
+            return _comprovante(session_id, denuncia) if denuncia else _retorno(session_id, "Use Nova denúncia para recomeçar.")
+        substituidos = []
+        for key, caminho in (("audio_path", audio_path), ("imagem_path", imagem_path)):
+            if caminho:
+                substituidos.append(sessao.get(key))
+                sessao[key] = caminho
+        if imagem_path:
+            sessao["exif_removido"] = exif_removido
+        dados = sessao["dados"]
+        campo = _pendencia(dados, sessao)
+        limpa, pii = mascarar_pii(mensagem)
+        if limpa or audio_path or imagem_path:
+            extraidos = _extrair(limpa, dados, sessao, (audio_path, imagem_path))
+            for chave in _FIELDS[:-1]:
+                valor = _normalizar(chave, extraidos.get(chave))
+                if valor is not None and chave not in dados:
+                    dados[chave] = valor
+            if campo not in (None, "contato") and campo not in dados and limpa:
+                # Um texto enviado junto a um anexo ainda pode ser a descrição inicial.
+                if campo == "onde" and (audio_path or imagem_path) and not sessao["historico"]:
+                    dados.setdefault("texto", limpa)
+                elif (valor := _normalizar(campo, limpa)) is not None:
+                    dados[campo] = valor
+            _capturar_contato(mensagem, dados, campo)
+            sessao["historico"].append({"role": "user", "text": limpa, "pii": pii})
+        faltando = _pendencia(dados, sessao)
+        if faltando is not None:
+            texto, opcoes = _QUESTIONS[faltando]
+            if faltando == "texto" and not limpa and not sessao["historico"]:
+                texto = _INTRO
+            sessao["historico"] = [*sessao["historico"], {"role": "assistant", "text": texto}][-24:]
+            db.salvar_sessao(sessao)
+            for caminho in substituidos:
+                db.apagar_rascunho(caminho)
+            return _retorno(session_id, texto, opcoes)
+        # O servidor valida todos os campos antes de registrar, independentemente do sinal do LLM.
+        achados = [item for turno in sessao["historico"] for item in turno.get("pii", [])]
+        d = registro.registrar(dados["esfera"], dados.get("texto", ""), audio_path=sessao.get("audio_path"),
+                              imagem_path=sessao.get("imagem_path"),
+                              onde=dados["onde"], quando=dados["quando"], risco_imediato=dados["risco_imediato"],
+                              contato=dados["contato"], exif=sessao.get("exif_removido", False), sessao=sessao,
+                              achados_previos=achados)
+        for caminho in substituidos:
+            db.apagar_rascunho(caminho)
+        return _comprovante(session_id, d)

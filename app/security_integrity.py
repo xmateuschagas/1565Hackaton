@@ -131,7 +131,11 @@ def verificar(d: dict, hash_do_anterior: str | None) -> dict:
 import base64  # noqa: E402
 import time  # noqa: E402
 
-TOKEN_TTL_S = int(os.getenv("GESTOR_TOKEN_TTL_S", str(12 * 3600)))
+TOKEN_TTL_S = 12 * 3600
+
+
+def _segredo_gestor_configurado() -> bool:
+    return bool(SEGREDO and SEGREDO != b"troque-por-um-segredo-longo")
 
 
 def _b64(b: bytes) -> str:
@@ -144,12 +148,12 @@ def _unb64(s: str) -> bytes:
 
 def _chave_token() -> bytes:
     # chave derivada: um token de gestor nunca é igual a uma assinatura de denúncia
-    return hmac.new(SEGREDO or b"dev", b"gestor-token-v1", hashlib.sha256).digest()
+    return hmac.new(SEGREDO, b"gestor-token-v1", hashlib.sha256).digest()
 
 
 def checar_credenciais(usuario: str, senha: str) -> bool:
     u, p = os.getenv("GESTOR_USER", ""), os.getenv("GESTOR_PASS", "")
-    if not u or not p:
+    if not u or not p or p == "troque-essa-senha" or not _segredo_gestor_configurado():
         return False
     ok_u = hmac.compare_digest(sha256(usuario or ""), sha256(u))
     ok_p = hmac.compare_digest(sha256(senha or ""), sha256(p))
@@ -157,6 +161,8 @@ def checar_credenciais(usuario: str, senha: str) -> bool:
 
 
 def criar_token_gestor(usuario: str) -> str:
+    if not _segredo_gestor_configurado():
+        raise ValueError("Configure o segredo HMAC antes de habilitar o login do gestor.")
     corpo = _b64(json.dumps({"u": usuario, "exp": int(time.time()) + TOKEN_TTL_S}).encode())
     assinatura = _b64(hmac.new(_chave_token(), corpo.encode(), hashlib.sha256).digest())
     return f"{corpo}.{assinatura}"
@@ -164,17 +170,21 @@ def criar_token_gestor(usuario: str) -> str:
 
 def validar_token_gestor(token: str) -> str | None:
     """Devolve o usuário se o token for válido e não expirado."""
+    if not _segredo_gestor_configurado() or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}\.[A-Za-z0-9_-]{43}", token or ""):
+        return None
     try:
         corpo, assinatura = (token or "").split(".", 1)
         esperada = _b64(hmac.new(_chave_token(), corpo.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(esperada, assinatura):
             return None
         dados = json.loads(_unb64(corpo))
-        return dados["u"] if dados.get("exp", 0) > time.time() else None
+        usuario = dados.get("u")
+        return usuario if isinstance(usuario, str) and usuario == os.getenv("GESTOR_USER") and dados.get("exp", 0) > time.time() else None
     except Exception:  # noqa: BLE001
         return None
 
 
 def checar_segredo_webhook(recebido: str) -> bool:
     esperado = os.getenv("WHATSAPP_WEBHOOK_SECRET", "")
-    return bool(esperado) and hmac.compare_digest(sha256(recebido or ""), sha256(esperado))
+    return bool(esperado and esperado != "troque-esse-segredo-webhook") and hmac.compare_digest(
+        sha256(recebido or ""), sha256(esperado))

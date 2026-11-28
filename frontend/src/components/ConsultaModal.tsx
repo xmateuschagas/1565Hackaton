@@ -16,8 +16,10 @@ export default function ConsultaModal({ onFechar }: { onFechar: () => void }) {
     if (!p) return;
     setErro(""); setD(null); setCarregando(true);
     try {
-      if (!/^DEN-/i.test(p)) p = (await api<Verificacao>(`/api/verificar/${encodeURIComponent(p)}`)).protocolo;
-      setD(await api<Denuncia>(`/api/denuncias/${encodeURIComponent(p)}`));
+      const selo = /^DEN-/i.test(p) ? null : await api<Verificacao>(`/api/verificar/${encodeURIComponent(p)}`);
+      if (selo) p = selo.protocolo;
+      const denuncia = await api<Denuncia>(`/api/denuncias/${encodeURIComponent(p)}`);
+      setD(selo ? { ...denuncia, integridade: selo } : denuncia);
     } catch {
       setErro("Não encontramos esse protocolo ou código.");
     } finally {

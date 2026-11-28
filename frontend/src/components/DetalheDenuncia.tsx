@@ -1,7 +1,31 @@
-import { urlMidia } from "../services/api";
+import { useEffect, useState } from "react";
+import { baixarMidia } from "../services/api";
 import { hora, nomeAcao } from "../services/formato";
 import type { Denuncia } from "../types/ouvidoria";
 import { AvisoReroteamento, BadgeStatus, BadgeUrgencia, SeloIntegridade } from "./Selos";
+
+function Midia({ protocolo, tipo }: { protocolo: string; tipo: "foto" | "audio" }) {
+  const [url, setUrl] = useState("");
+  const [erro, setErro] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let objeto = "";
+    baixarMidia(protocolo, tipo, controller.signal).then((blob) => {
+      if (controller.signal.aborted) return;
+      objeto = URL.createObjectURL(blob);
+      setUrl(objeto);
+    }).catch(() => {
+      if (!controller.signal.aborted) setErro(true);
+    });
+    return () => {
+      controller.abort();
+      if (objeto) URL.revokeObjectURL(objeto);
+    };
+  }, [protocolo, tipo]);
+  if (!url) return <p role="status">{erro ? "Anexo indisponível." : "Carregando anexo…"}</p>;
+  return tipo === "foto" ? <img src={url} alt="Foto da denúncia" className="max-h-64 rounded-lg" />
+    : <audio controls src={url} className="w-full" />;
+}
 
 export default function DetalheDenuncia({ d }: { d: Denuncia }) {
   return (
@@ -23,8 +47,8 @@ export default function DetalheDenuncia({ d }: { d: Denuncia }) {
         {!!d.pii_mascarada?.length && <> · 🔒 {d.pii_mascarada.length} dado(s) pessoal(is) mascarado(s)</>}
         {d.exif_removido && " · 📍 EXIF removido"}
       </p>
-      {d.tem_foto && <img src={urlMidia(d.protocolo, "foto")} alt="Foto da denúncia" className="max-h-64 rounded-lg" />}
-      {d.tem_audio && <audio controls src={urlMidia(d.protocolo, "audio")} className="w-full" />}
+      {d.tem_foto && <Midia key={d.protocolo + "-foto"} protocolo={d.protocolo} tipo="foto" />}
+      {d.tem_audio && <Midia key={d.protocolo + "-audio"} protocolo={d.protocolo} tipo="audio" />}
       {d.trilha && (
         <div>
           <h4 className="mb-2 font-semibold">Trilha de decisões dos agentes</h4>
