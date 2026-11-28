@@ -36,7 +36,7 @@ SCHEMA = {
             "type": "object",
             "properties": {
                 "esfera": {"type": "string", "enum": ESFERAS_OK + [""],
-                           "description": "Palpite do cidadão sobre a secretaria; '' se ainda não perguntado."},
+                           "description": "Só se o cidadão sugerir espontaneamente uma secretaria; senão ''."},
                 "texto": {"type": "string", "description": "O que aconteceu, nas palavras do cidadão, consolidado."},
                 "onde": {"type": "string", "description": "Endereço do problema: rua, número ou referência, bairro."},
                 "endereco_suficiente": {"type": "boolean",
@@ -67,8 +67,9 @@ SISTEMA = (
     "3. Quando aconteceu (agora, hoje, há dias, recorrente).\n"
     "4. Se há alguém em perigo agora (risco imediato). Se o relato já disser (ex.: 'crianças perto do fio'), "
     "preencha sem perguntar. Se o cidadão não souber, registre 'Não sabe informar' e siga.\n"
-    "5. Palpite de secretaria (opcional, pergunte uma única vez): Saúde, Segurança e Violência, Meio Ambiente, "
-    "Obras e Infraestrutura ou Não sei.\n"
+    "5. NÃO pergunte a secretaria. Quem decide para onde a denúncia vai são os agentes da ouvidoria. "
+    "Se o cidadão sugerir uma secretaria por conta própria, registre em 'esfera' só como palpite. "
+    "Nunca ofereça a lista de secretarias como opção.\n"
     "6. POR ÚLTIMO, identificação: peça o e-mail {MOTIVO_EMAIL}. "
     "O anonimato é permitido, mas NÃO o ofereça nem o incentive; só aceite se o cidadão pedir. Se ele pedir, "
     "respeite sem insistir. O e-mail, quando informado, aparece como [E-MAIL INFORMADO E GUARDADO]. "
@@ -82,6 +83,7 @@ SISTEMA = (
     "- Nunca peça CPF, documentos ou telefone. Dados pessoais aparecem mascarados ([CPF_PROTEGIDO]); "
     "não tente reconstruí-los.\n"
     "- Se houver risco à vida agora, oriente ligar 190 (polícia), 192 (SAMU) ou 193 (bombeiros) e continue.\n"
+    "- Não escreva perguntas sobre secretaria; a próxima pergunta depois do risco é o e-mail.\n"
     "- pronto_para_registrar=true somente quando tiver: o que aconteceu, endereço confirmado (endereco_confirmado no "
     "estado), quando, risco imediato e identificação resolvida (e-mail informado ou anonimato pedido). "
     "Nesse caso a resposta_cidadao deve apenas avisar que vai registrar agora.\n"
@@ -257,6 +259,14 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
             opcoes = ["Sim", "Não"]
         elif falta_onde and tem_conteudo:
             opcoes = [o for o in opcoes if "localiza" not in o.lower()] + [OPCAO_LOCALIZACAO]
+        if any(o in db.ESFERAS for o in opcoes) or "secretaria" in resposta.lower():
+            # trava: o cidadão não escolhe secretaria; segue para a próxima informação
+            if falta_ident and tem_conteudo and confirmado and dados.get("risco_imediato"):
+                resposta = ("Quase pronto! 😊 Para a ouvidoria poder te dar *retorno* sobre o caso, qual é o seu *e-mail*?"
+                            if not notificacao.configurado() else
+                            "Quase pronto! 😊 Para eu te mandar o *protocolo e o resumo* e você acompanhar o caso, "
+                            "qual é o seu *e-mail*?")
+            opcoes = [o for o in opcoes if o not in db.ESFERAS and o != "Não sei"]
         if falta_ident and not dados.get("anonimato") and OPCAO_ANONIMO not in opcoes and "e-mail" in resposta.lower():
             opcoes = [*opcoes, OPCAO_ANONIMO]
         sessao["historico"].append({"role": "atendente", "text": resposta})
