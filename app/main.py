@@ -294,4 +294,7 @@ def spa(caminho: str):
     alvo = (STATIC / caminho).resolve()
     if caminho and alvo.is_file() and STATIC.resolve() in alvo.parents:
         return FileResponse(alvo)
-    return FileResponse(STATIC / "index.html")
+    indice = STATIC / "index.html"
+    if not indice.exists():
+        raise HTTPException(503, "Frontend não compilado: rode `npm run build` em frontend/ e copie dist/ para app/static")
+    return FileResponse(indice)

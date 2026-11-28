@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import AudioRecorder from "../components/AudioRecorder";
+import ChatBubble, { type MensagemChat } from "../components/ChatBubble";
+import ConsultaModal from "../components/ConsultaModal";
+import LoginModal from "../components/LoginModal";
+import { api, auth, novoSessionId, postJson } from "../services/api";
+import type { RespostaAtendente } from "../types/ouvidoria";
+
+const CHAVE_SESSAO = "falaai.session";
+const BOAS_VINDAS = "Olá! Aqui é o *Fala Aí*, a ouvidoria da prefeitura. 👋\nMe conta: *o que está acontecendo?* Pode escrever, mandar foto ou gravar um áudio.\n_Você pode ficar anônimo. Digite #sair para cancelar._";
+
+function sessaoAtual(): string {
+  try {
+    let s = localStorage.getItem(CHAVE_SESSAO);
+    if (!s) { s = novoSessionId(); localStorage.setItem(CHAVE_SESSAO, s); }
+    return s;
+  } catch { return novoSessionId(); }
+}
+
+const id = () => Math.random().toString(36).slice(2);
+const inicial = (): MensagemChat[] => [{ id: id(), autor: "agente", texto: BOAS_VINDAS }];
+
+export default function CidadaoChat() {
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [sessao, setSessao] = useState(sessaoAtual);
+  const [msgs, setMsgs] = useState<MensagemChat[]>(inicial);
+  const [texto, setTexto] = useState("");
+  const [foto, setFoto] = useState<File | null>(null);
+  const [previa, setPrevia] = useState<string | null>(null);
+  const [audio, setAudio] = useState<File | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [consulta, setConsulta] = useState(false);
+  const [login, setLogin] = useState(params.get("login") === "1");
+  const fim = useRef<HTMLDivElement>(null);
+  const inputFoto = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { fim.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, ocupado]);
+  useEffect(() => () => { if (previa) URL.revokeObjectURL(previa); }, [previa]);
+
+  function escolherFoto(f: File | undefined) {
+    if (!f) return;
+    setFoto(f);
+    setPrevia(URL.createObjectURL(f));
+  }
+
+  async function enviar(textoForcado?: string) {
+    const t = (textoForcado ?? texto).trim();
+    if (ocupado || (!t && !foto && !audio)) return;
+    const fd = new FormData();
+    fd.set("session_id", sessao);
+    fd.set("mensagem", t);
+    if (foto) fd.set("imagem", foto);
+    if (audio) fd.set("audio", audio);
+    setMsgs((m) => [...m, { id: id(), autor: "cidadao", texto: t, anexos: foto || audio ? { foto: previa ?? undefined, audio: !!audio } : undefined }]);
+    setTexto(""); setFoto(null); setPrevia(null); setAudio(null);
+    setOcupado(true);
+    try {
+      const r = await api<RespostaAtendente>("/api/cidadao/chat", { method: "POST", body: fd });
+      setMsgs((m) => [...m, { id: id(), autor: "agente", texto: r.denuncia ? "" : r.resposta, opcoes: r.opcoes_rapidas, denuncia: r.denuncia }]);
+      if (t.toLowerCase() === "#sair" || t.toLowerCase() === "#cancelar") novaConversa(false);
+    } catch (e) {
+      setMsgs((m) => [...m, { id: id(), autor: "agente", texto: `Tive um problema para processar: ${(e as Error).message}. Pode tentar de novo?` }]);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  function novaConversa(limparTela = true) {
+    postJson("/api/cidadao/chat/reset", { session_id: sessao }).catch(() => undefined);
+    const s = novoSessionId();
+    try { localStorage.setItem(CHAVE_SESSAO, s); } catch { /* sem storage */ }
+    setSessao(s);
+    if (limparTela) setMsgs(inicial());
+  }
+
+  function opcao(o: string) {
+    if (o === "Fazer outra denúncia") { novaConversa(); return; }
+    enviar(o);
+  }
+
+  function areaGestor() {
+    if (auth.logado()) nav("/painel"); else setLogin(true);
+  }
+
+  return (
+    <div className="flex h-[100dvh] flex-col bg-slate-100">
+      <header className="shrink-0 bg-navy-900 text-white shadow">
+        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-500 text-lg font-black text-navy-900">FA</div>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-bold leading-tight">Fala Aí · Ouvidoria Inteligente</h1>
+            <p className="flex items-center gap-1.5 text-xs text-emerald-300"><span className="h-2 w-2 rounded-full bg-emerald-400" />Agente Online</p>
+          </div>
+          <button onClick={() => setConsulta(true)} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium hover:bg-white/20 sm:text-sm">🔎 Consultar protocolo</button>
+          <button onClick={areaGestor} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium hover:bg-white/20 sm:text-sm">Área do Gestor</button>
+        </div>
+      </header>
+
+      <main className="flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5">
+          <p className="mx-auto rounded-full bg-white px-3 py-1 text-center text-[11px] text-slate-500 shadow-sm">
+            🔒 CPF, telefone, e-mail e placas são mascarados antes de chegar à IA · GPS da foto é removido
+          </p>
+          {msgs.map((m, i) => (
+            <ChatBubble key={m.id} m={m} ultima={i === msgs.length - 1} ocupado={ocupado} onOpcao={opcao} onNova={() => novaConversa()} />
+          ))}
+          {ocupado && (
+            <div className="flex items-center gap-2 self-start rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600 shadow-sm">
+              <span className="flex gap-1"><span className="h-2 w-2 animate-bounce rounded-full bg-teal-600" /><span className="h-2 w-2 animate-bounce rounded-full bg-teal-600 [animation-delay:150ms]" /><span className="h-2 w-2 animate-bounce rounded-full bg-teal-600 [animation-delay:300ms]" /></span>
+              Agente analisando...
+            </div>
+          )}
+          <div ref={fim} />
+        </div>
+      </main>
+
+      <footer className="shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto max-w-3xl px-3 py-2">
+          {(previa || audio) && (
+            <div className="mb-2 flex items-center gap-3">
+              {previa && (
+                <div className="relative">
+                  <img src={previa} alt="Prévia da foto" className="h-16 w-16 rounded-lg object-cover" />
+                  <button onClick={() => { setFoto(null); setPrevia(null); }} aria-label="Remover foto" className="absolute -right-2 -top-2 h-6 w-6 rounded-full bg-slate-800 text-xs text-white">×</button>
+                </div>
+              )}
+              {audio && (
+                <span className="flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1 text-sm text-teal-800">
+                  🎙️ Áudio pronto ({Math.max(1, Math.round(audio.size / 1024))} KB)
+                  <button onClick={() => setAudio(null)} aria-label="Remover áudio" className="font-bold">×</button>
+                </span>
+              )}
+            </div>
+          )}
+          <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
+            <button type="button" onClick={() => inputFoto.current?.click()} disabled={ocupado} aria-label="Anexar foto"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl hover:bg-slate-200 disabled:opacity-40">📷</button>
+            <input ref={inputFoto} type="file" accept="image/*" className="hidden" onChange={(e) => { escolherFoto(e.target.files?.[0]); e.target.value = ""; }} />
+            <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={1} placeholder="Escreva sua mensagem…"
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
+              className="max-h-32 min-h-[44px] flex-1 resize-none rounded-2xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-base outline-none focus:border-teal-600" />
+            <AudioRecorder desabilitado={ocupado} onGravado={setAudio} />
+            <button disabled={ocupado || (!texto.trim() && !foto && !audio)} aria-label="Enviar"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-700 text-lg text-white hover:bg-teal-800 disabled:opacity-40">➤</button>
+          </form>
+        </div>
+      </footer>
+
+      {consulta && <ConsultaModal onFechar={() => setConsulta(false)} />}
+      {login && (
+        <LoginModal onFechar={() => { setLogin(false); if (params.has("login")) setParams({}); }}
+          onEntrou={() => { setLogin(false); nav("/painel"); }} />
+      )}
+    </div>
+  );
+}

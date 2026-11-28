@@ -17,7 +17,7 @@ Orquestrador multiagente de denúncias municipais: o cidadão denuncia por texto
 
 ## Resumo da solução
 
-1. **Portal do cidadão** (celular, via QR Code): 6 perguntas curtas, anônimo por padrão, com foto e áudio.
+1. **Chat do cidadão** (celular, via QR Code, ou WhatsApp): o **Agente Atendente** conduz a conversa com uma pergunta curta por vez, extrai o que o cidadão já contou (texto, foto ou áudio) e só pergunta o que falta. Anônimo por padrão.
 2. **Blindagem na entrada:** CPF, CNPJ, telefone, e-mail e placa são mascarados antes de qualquer envio à IA; o EXIF (GPS, modelo do aparelho) é removido das fotos; o relato vai isolado em tags contra *prompt injection*.
 3. **Selo de integridade:** cada denúncia recebe SHA-256 encadeado ao registro anterior + assinatura HMAC-SHA256 com o segredo da prefeitura. O cidadão recebe um código de 12 dígitos para conferir; o painel recalcula o selo em tempo real.
 4. **Triagem multiagente:** agente especialista da secretaria escolhida → roteador semântico (se não for dele) → agente da secretaria de destino revisa e pode recusar.
@@ -27,7 +27,10 @@ Orquestrador multiagente de denúncias municipais: o cidadão denuncia por texto
 ## Arquitetura / abordagem
 
 ```
-Cidadão ──► Blindagem LGPD + EXIF + tags ──► Selo SHA-256 encadeado + HMAC ──► SQLite (ledger)
+Cidadão (chat web / WhatsApp) ──► Agente Atendente (coleta passo a passo, PII mascarada antes do modelo)
+                                        │ pronto_para_registrar
+                                        ▼
+                              Blindagem LGPD + EXIF + tags ──► Selo SHA-256 encadeado + HMAC ──► SQLite (ledger)
                                                                     │
                 ┌───────────────────────────────────────────────────┘
                 ▼
@@ -48,12 +51,14 @@ Cidadão ──► Blindagem LGPD + EXIF + tags ──► Selo SHA-256 encadeado
 - **Onde a IA decide:** competência da secretaria, reroteamento, urgência, aceitação pelo agente de destino; no orquestrador, quais consultas fazer e em que ordem.
 - **Onde entra o humano:** confirmar ou corrigir encaminhamentos sinalizados; aprovar ou rejeitar planos de ação. Toda decisão (de agente ou de gestor) fica na tabela `eventos` e aparece na trilha de cada denúncia.
 - **Auditoria:** `GET /api/auditoria` recalcula todos os selos e cada elo da cadeia; `GET /api/verificar/{codigo}` confere o recibo do cidadão.
-- **Stack:** Python 3.12, FastAPI, SQLite (WAL), Google Gemini (`gemini-3.5-flash-lite`, com reserva `gemini-3.1-flash-lite`) via `google-genai`, Pillow, ffmpeg, HTML/JS puro, Docker Swarm + Traefik.
+- **Travas determinísticas no atendente:** o modelo não consegue registrar sem conteúdo, sem a escolha de anonimato ou, se identificado, sem o contato. O contato é capturado pelo código e nunca vai ao modelo.
+- **Painel do gestor protegido:** login com token HMAC-SHA256 (12 h), sem dependências extras.
+- **Stack:** React 18 + Vite + TypeScript + Tailwind, Python 3.12, FastAPI, SQLite (WAL), Google Gemini (`gemini-3.5-flash-lite`, com reserva `gemini-3.1-flash-lite`) via `google-genai`, Pillow, ffmpeg, HTML/JS puro, Docker Swarm + Traefik.
 - **Como a IA foi usada para construir:** o time usou um assistente de programação com IA para acelerar a escrita do código a partir do plano de ação do time; o time definiu a arquitetura, as regras de governança e os prompts dos agentes e revisou o resultado.
 
 ## O que veio pronto
 
-- Bibliotecas: FastAPI, Uvicorn, python-multipart, google-genai, Pillow; ffmpeg no container.
+- Bibliotecas: FastAPI, Uvicorn, python-multipart, google-genai, Pillow; ffmpeg no container. Frontend: React, React Router, Vite, TypeScript, Tailwind CSS.
 - Modelo: Google Gemini via API.
 - Infra da VPS (Docker Swarm + Traefik com certificado Cloudflare) já existia antes do evento.
 - Plano de ação (PDF) e ideia foram preparados antes; **todo o código, prompts e dados de teste foram feitos no dia 28/11**.
@@ -63,29 +68,85 @@ Cidadão ──► Blindagem LGPD + EXIF + tags ──► Selo SHA-256 encadeado
 
 Abra https://falaai.microtecon.com.br
 
-**Fluxo 1, reroteamento (cidadão):**
-1. Aba **Cidadão** → em "2. Qual secretaria" escolha **Saúde** (errado de propósito).
-2. Em "3. O que está acontecendo" escreva:
-   `Dois homens armados assaltaram o ônibus na Av. Brasil, passarela 10. Uma senhora levou coronhada. Meu CPF é 123.456.789-09.`
-3. "6. Tem alguém em perigo agora?" → **Sim**. Clique em **Enviar** e aguarde ~15 s.
-4. Confira: comprovante com **código de verificação** e **✔ Integridade Verificada**; o aviso **🔀 Reroteada** de Saúde para **Segurança e Violência**; o relato com `[CPF_PROTEGIDO]`; e a trilha com cada agente que decidiu.
+**Fluxo 1, cidadão (chat):**
+1. Na tela inicial, escreva:
+   `Dois homens armados assaltaram o ônibus na Av. Brasil, passarela 10, agora há pouco. Uma senhora levou coronhada. Meu CPF é 123.456.789-09. Acho que é Saúde.`
+2. Responda às perguntas do agente (use os botões). Ele só pergunta o que faltou.
+3. No fim aparece o **Comprovante Digital**: protocolo, código de verificação de 12 dígitos, **✔ Integridade Verificada** e o aviso **🔀 Reroteada** de Saúde para Segurança e Violência.
+4. Em **🔎 Consultar protocolo**, cole o código para conferir a denúncia.
 
-**Fluxo 2, gestor:**
-1. Aba **Gestor** → informe nome, cargo e tom e clique em **Salvar**.
-2. Em **Decisões pendentes** aparece o caso CRÍTICO: confirme ou reencaminhe (a decisão entra na trilha).
-3. Clique em **📊 Briefing das últimas 24h**. O orquestrador consulta a base (abra "🔧 ferramentas usadas") e propõe um plano, que aparece em **Planos de ação propostos** para você aprovar ou rejeitar.
-4. Clique em **🔐 Auditar cadeia** para recalcular todos os selos.
+**Fluxo 2, gestor:** clique em **Área do Gestor** e entre com o acesso de demonstração (enviado aos jurados por canal privado).
+1. Em **Decisões pendentes** aparece o caso CRÍTICO: confirme ou reencaminhe (a decisão entra na trilha).
+2. Clique em **📊 Briefing 24h**. O orquestrador consulta a base (abra "🔧 ferramentas") e propõe um plano em **Planos de ação** para você aprovar ou rejeitar.
+3. Clique em **🔐 Auditar cadeia** para recalcular todos os selos.
+
+## Variáveis de ambiente
+
+| Variável | Para quê |
+| --- | --- |
+| `GEMINI_API_KEY` | chave do Google Gemini |
+| `GEMINI_MODEL` / `GEMINI_MODEL_RESERVA` | modelo principal e reserva (padrão `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`) |
+| `PREFEITURA_HMAC_SECRET` | segredo do selo HMAC e dos tokens do gestor. **Não troque** depois que houver denúncias: os selos antigos passariam a acusar violação |
+| `GESTOR_USER` / `GESTOR_PASS` | login do Painel do Gestor |
+| `WHATSAPP_WEBHOOK_SECRET` | segredo exigido no header `X-Webhook-Secret` do webhook |
+| `CONFIANCA_MINIMA` | abaixo disso a triagem pede revisão humana (padrão 0,6) |
 
 ## Rodar localmente
 
 ```bash
-cp .env.example .env   # preencha GEMINI_API_KEY e PREFEITURA_HMAC_SECRET
-docker compose up --build   # http://localhost:8000
+cp .env.example .env            # preencha as variáveis
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+set -a; . ./.env; set +a
+DB_PATH=./dados/ouvidoria.db UPLOAD_DIR=./dados/uploads .venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+Em outro terminal, o frontend com hot reload (o Vite faz proxy de `/api` para a porta 8000):
+
+```bash
+cd frontend && npm ci && npm run dev    # http://localhost:5173
+```
+
+Tudo junto em um container (frontend já compilado dentro da imagem):
+
+```bash
+docker compose up --build               # http://localhost:8000
 python scripts/massa_teste.py http://localhost:8000
 ```
+
+## WhatsApp via OpenBot (ponte fina)
+
+O Fala Aí não fala com o WhatsApp diretamente. O OpenBot recebe a mensagem e só repassa o texto ao webhook, devolvendo ao cidadão o campo `reply`. Todo o estado da conversa fica no Fala Aí (`sessoes_chat`), em volume próprio, sem tocar nos dados do OpenBot.
+
+Regras recomendadas na ponte:
+- **Gatilho:** só encaminhar quando a conversa começar com `#ouvidoria` ou `#falaai`. A partir daí, encaminhar as mensagens daquele número até a resposta vir com `"finalizado": true` ou o cidadão mandar `#sair`.
+- **Grupos bloqueados:** não encaminhar remetentes terminados em `@g.us` nem `status@broadcast` (o webhook também ignora esses remetentes e devolve `{"reply": "", "ignored": true}`).
+- **`#sair` / `#cancelar`:** cancelam e apagam a coleta em andamento.
+- **Limite:** o webhook aceita no máximo 30 mensagens a cada 10 minutos por número.
+- Sessões paradas há mais de 30 minutos recomeçam do zero.
+
+Exemplo:
+
+```bash
+curl -X POST https://falaai.microtecon.com.br/api/webhooks/whatsapp \
+  -H "X-Webhook-Secret: $WHATSAPP_WEBHOOK_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"from": "5521999999999", "text": "Tem um buraco enorme na Rua Barão de Mesquita 820"}'
+```
+
+Resposta:
+
+```json
+{"reply": "…próxima pergunta do agente…", "finalizado": false, "protocolo": null, "codigo_verificacao": null}
+```
+
+## API
+
+- Públicas: `GET /api/health`, `GET /api/esferas`, `POST /api/denuncias` (formulário, usado por `scripts/massa_teste.py`), `GET /api/denuncias/{protocolo}`, `GET /api/verificar/{codigo}`, `POST /api/cidadao/chat`, `POST /api/cidadao/chat/reset`, `POST /api/webhooks/whatsapp` (exige segredo).
+- Gestor (`Authorization: Bearer`, obtido em `POST /api/auth/login`): `GET /api/denuncias`, `POST /api/denuncias/{protocolo}/decisao`, `POST /api/orquestrador`, `GET/POST /api/perfil`, `GET /api/planos`, `POST /api/planos/{id}/decisao`, `GET /api/auditoria`, mídia das denúncias.
 
 ## Limitações e próximos passos
 
 - SQLite e uma réplica atendem o piloto; em produção, Postgres e uma fila para a triagem.
-- O painel do gestor não tem login no MVP; o próximo passo é autenticação por perfil de secretaria.
+- O login do gestor é um usuário único; o próximo passo é perfil por secretaria e trilha por usuário.
+- No WhatsApp o MVP trata só texto; o próximo passo é repassar foto e áudio pela ponte.
 - A máscara de PII é por regex; nomes próprios não são mascarados (próximo passo: NER).

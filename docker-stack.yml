@@ -1,11 +1,11 @@
-# Deploy em Docker Swarm atrás do Traefik:
-#   DOMAIN=ouvidoria.exemplo.com.br docker stack deploy -c docker-stack.yml ouvidoria
+# Deploy em Docker Swarm atrás do Traefik (volume próprio, isolado de qualquer outro serviço):
+#   DOMAIN=falaai.exemplo.com.br docker stack deploy -c docker-stack.yml falaai
 services:
   app:
     image: ouvidoria-ia:latest
     env_file: .env
     volumes:
-      - /var/lib/openbot/projetos/ouvidoria-ia/dados:/app/dados
+      - falaai_dados:/app/dados
     networks: [traefik-public]
     deploy:
       replicas: 1
@@ -15,6 +15,8 @@ services:
         traefik.http.routers.ouvidoria.entrypoints: websecure
         traefik.http.routers.ouvidoria.tls.certresolver: cfresolver
         traefik.http.services.ouvidoria.loadbalancer.server.port: "8000"
+volumes:
+  falaai_dados:
 networks:
   traefik-public:
     external: true

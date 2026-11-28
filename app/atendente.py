@@ -192,15 +192,22 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
 
     tem_conteudo = bool(dados.get("texto") or sessao.get("audio_path") or sessao.get("imagem_path"))
     falta_contato = dados.get("anonimato") == "identificado" and not dados.get("contato")
-    pronto = bool(r.get("pronto_para_registrar")) and tem_conteudo and not falta_contato
+    falta_anonimato = dados.get("anonimato") not in ("anonimo", "identificado")
+    pronto = bool(r.get("pronto_para_registrar")) and tem_conteudo and not falta_contato and not falta_anonimato
 
     if not pronto:
-        resposta = r["resposta_cidadao"]
-        if falta_contato and r.get("pronto_para_registrar"):
+        resposta, opcoes = r["resposta_cidadao"], r.get("opcoes_rapidas")
+        # travas determinísticas: o modelo não registra sem a escolha de anonimato e sem o contato pedido
+        if r.get("pronto_para_registrar") and falta_anonimato:
+            resposta = ("Antes de registrar: você prefere ficar *anônimo* (recomendado) ou quer deixar um contato "
+                        "para receber retorno?")
+            opcoes = ["Anônimo", "Quero receber retorno"]
+        elif r.get("pronto_para_registrar") and falta_contato:
             resposta = "Para te dar retorno, me passa um *telefone ou e-mail*? (Fica só com a ouvidoria.)"
+            opcoes = []
         sessao["historico"].append({"role": "atendente", "text": resposta})
         db.salvar_sessao(sessao)
-        return _resultado(sessao, resposta, r.get("opcoes_rapidas"))
+        return _resultado(sessao, resposta, opcoes)
 
     # ---- registrar: mesmo pipeline do formulário ----
     textos_cidadao = [h["text"] for h in sessao["historico"] if h["role"] == "cidadao"
