@@ -69,7 +69,7 @@ SISTEMA = (
     "preencha sem perguntar. Se o cidadão não souber, registre 'Não sabe informar' e siga.\n"
     "5. Palpite de secretaria (opcional, pergunte uma única vez): Saúde, Segurança e Violência, Meio Ambiente, "
     "Obras e Infraestrutura ou Não sei.\n"
-    "6. POR ÚLTIMO, identificação: peça o e-mail para enviar o protocolo e o resumo e para acompanhar o caso. "
+    "6. POR ÚLTIMO, identificação: peça o e-mail {MOTIVO_EMAIL}. "
     "O anonimato é permitido, mas NÃO o ofereça nem o incentive; só aceite se o cidadão pedir. Se ele pedir, "
     "respeite sem insistir. O e-mail, quando informado, aparece como [E-MAIL INFORMADO E GUARDADO]. "
     "Se o cidadão já tiver informado o e-mail antes, não peça de novo.\n"
@@ -210,7 +210,9 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
     partes.append("Atualize os dados e escreva a próxima fala.")
 
     try:
-        r = gerar_json(SISTEMA, partes, SCHEMA, temperatura=0.3)
+        motivo = ("para enviar o protocolo e o resumo e para acompanhar o caso" if notificacao.configurado()
+                  else "para a ouvidoria poder dar retorno sobre o caso (não diga que vai enviar e-mail agora)")
+        r = gerar_json(SISTEMA.replace("{MOTIVO_EMAIL}", motivo), partes, SCHEMA, temperatura=0.3)
     except Exception:  # noqa: BLE001
         sessao["dados"] = dados
         db.salvar_sessao(sessao)
@@ -244,7 +246,8 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
         elif falta_ident and tem_conteudo and confirmado and dados.get("risco_imediato") and (
                 r.get("pronto_para_registrar") or "e-mail" in resposta.lower()):
             resposta = ("Quase pronto! 😊 Para eu te mandar o *protocolo e o resumo* e você acompanhar o caso, "
-                        "qual é o seu *e-mail*?")
+                        "qual é o seu *e-mail*?" if notificacao.configurado() else
+                        "Quase pronto! 😊 Para a ouvidoria poder te dar *retorno* sobre o caso, qual é o seu *e-mail*?")
             opcoes = [OPCAO_ANONIMO]
         elif r.get("pronto_para_registrar") and not tem_conteudo:
             resposta = "Me conta com suas palavras *o que está acontecendo*? Pode ser texto, foto ou áudio."
@@ -275,13 +278,17 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
     )
     contrato = registro.contrato(d)
     resposta = _consolidar_resposta(contrato | {"hash_registro": d.get("hash_registro")})
+    enviado = bool(email) and notificacao.configurado()
     if email:
-        notificacao.enviar_resumo_async(email, contrato, d["id"])
+        notificacao.enviar_resumo_async(email, contrato, d["id"])  # sem SMTP, só registra na trilha
+    if enviado:
         resposta += f"\n📧 Enviei o protocolo e o resumo para *{_mascarar_email(email)}*."
+    elif email:
+        resposta += "\n📝 *Anote o protocolo e o código* acima. A ouvidoria pode te contatar pelo e-mail informado."
     sessao["status"], sessao["protocolo"] = "finalizada", d["protocolo"]
     sessao["historico"].append({"role": "atendente", "text": resposta})
     db.salvar_sessao(sessao)
-    return _resultado(sessao, resposta, ["Fazer outra denúncia"], denuncia=contrato | {"email_enviado_para": _mascarar_email(email) if email else None})
+    return _resultado(sessao, resposta, ["Fazer outra denúncia"], denuncia=contrato | {"email_enviado_para": _mascarar_email(email) if enviado else None})
 
 
 def _mascarar_email(e: str) -> str:
