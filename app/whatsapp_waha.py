@@ -39,13 +39,20 @@ def enviar_texto(chat_id: str, texto: str):
     _waha("/api/sendText", {"session": "default", "chatId": chat_id, "text": texto})
 
 
-def _formatar(r: dict) -> str:
+_ultimas_opcoes: dict[str, list[str]] = {}
+NUMEROS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
+
+
+def _formatar(r: dict, chat: str = "") -> str:
     texto = r["resposta"]
-    ops = [o for o in r.get("opcoes_rapidas") or [] if "localiza" not in o.lower() and o != "Fazer outra denúncia"]
+    ops = [o for o in r.get("opcoes_rapidas") or [] if "localiza" not in o.lower() and o != "Fazer outra denúncia"][:5]
     if any("localiza" in o.lower() for o in r.get("opcoes_rapidas") or []):
         texto += "\n\n📎 Você também pode mandar a *localização* pelo clipe do WhatsApp."
+    if chat:
+        _ultimas_opcoes[chat] = ops
     if ops:
-        texto += "\n\n_Responda:_ " + " · ".join(f"*{o}*" for o in ops)
+        texto += "\n\n" + "\n".join(f"{NUMEROS[i]} {o}" for i, o in enumerate(ops))
+        texto += "\n_Responda com o número ou escreva com suas palavras._"
     if r.get("status") == "finalizada":
         texto += "\n\nPara consultar o andamento: https://falaai.microtecon.com.br\nPara uma nova denúncia, é só mandar outra mensagem."
     return texto
@@ -174,13 +181,18 @@ def processar(evento: dict):
     j.append(agora_s)
 
     texto = GATILHO.sub("", texto).strip()
+    # resposta numérica ("1", "2", "1️⃣") vira a opção correspondente
+    num = texto.replace("\ufe0f", "").replace("\u20e3", "").strip().rstrip(".")
+    ops = _ultimas_opcoes.get(chat) or []
+    if num.isdigit() and 1 <= int(num) <= len(ops):
+        texto = ops[int(num) - 1]
     loc = p.get("location") or (p.get("_data") or {}).get("location") or {}
     if loc.get("latitude") is not None and loc.get("longitude") is not None:
         texto = geo.mensagem_localizacao(float(loc["latitude"]), float(loc["longitude"]))
     audio, imagem, exif = _baixar_midia(p) if p.get("hasMedia") else (None, None, False)
     try:
         r = atendente.conversar(sid, "whatsapp", texto[:4000], audio, imagem, exif)
-        enviar_texto(chat, _formatar(r))
+        enviar_texto(chat, _formatar(r, chat))
     except Exception as e:  # noqa: BLE001
         log.warning("whatsapp: falha ao processar: %s", e)
         try:
