@@ -61,7 +61,7 @@ async def _salvar(arq: UploadFile | None, prefixo: str) -> tuple[str | None, boo
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "modelo": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+    return {"ok": True, "modelo": __import__("app.llm", fromlist=["MODELO"]).MODELO,
             "chave_configurada": bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))}
 
 

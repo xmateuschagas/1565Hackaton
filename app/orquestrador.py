@@ -9,7 +9,7 @@ import json
 from google.genai import types
 
 from . import db
-from .llm import MODELO, client
+from .llm import client, gerar
 
 MAX_PASSOS = 8
 ORDEM_URG = {u: i for i, u in enumerate(db.URGENCIAS)}
@@ -152,7 +152,7 @@ def conversar(historico: list[dict], mensagem: str) -> dict:
 
     trilha = []
     for _ in range(MAX_PASSOS):
-        r = c.models.generate_content(model=MODELO, contents=contents, config=cfg)
+        r = gerar(contents, cfg)
         cand = r.candidates[0].content
         chamadas = [p.function_call for p in (cand.parts or []) if p.function_call]
         if not chamadas:
