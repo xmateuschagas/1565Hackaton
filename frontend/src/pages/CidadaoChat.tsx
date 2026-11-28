@@ -111,6 +111,8 @@ export default function CidadaoChat() {
     <div className="flex h-[100dvh] flex-col bg-slate-100">
       <header className="shrink-0 bg-navy-900 text-white shadow">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
+          <button onClick={() => nav("/")} aria-label="Voltar para a página inicial" title="Página inicial"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-lg hover:bg-white/20">‹</button>
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-500 text-lg font-black text-navy-900">FA</div>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-base font-bold leading-tight">Fala Aí · Ouvidoria Inteligente</h1>
