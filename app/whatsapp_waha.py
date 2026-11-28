@@ -62,7 +62,7 @@ NUMEROS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
 
 def _formatar(r: dict, chat: str = "") -> str:
     texto = r["resposta"]
-    ops = [o for o in r.get("opcoes_rapidas") or [] if "localiza" not in o.lower() and o != "Fazer outra denúncia"][:5]
+    ops = [o for o in r.get("opcoes_rapidas") or [] if "localiza" not in o.lower()][:5]
     if any("localiza" in o.lower() for o in r.get("opcoes_rapidas") or []):
         texto += "\n\n📎 Você também pode mandar a *localização* pelo clipe do WhatsApp."
     if chat:
@@ -71,7 +71,7 @@ def _formatar(r: dict, chat: str = "") -> str:
         texto += "\n\n" + "\n".join(f"{NUMEROS[i]} {o}" for i, o in enumerate(ops))
         texto += "\n_Responda com o número ou escreva com suas palavras._"
     if r.get("status") == "finalizada":
-        texto += "\n\nPara consultar o andamento: https://falaai.microtecon.com.br\nPara uma nova denúncia, é só mandar outra mensagem."
+        texto += "\n\nPara consultar depois, é só mandar o número do protocolo aqui ou acessar https://falaai.microtecon.com.br"
     return texto
 
 

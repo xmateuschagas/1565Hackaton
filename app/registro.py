@@ -112,7 +112,7 @@ def decidir_denuncia(protocolo: str, acao: str, esfera: str | None, nota: str | 
     from . import whatsapp_waha
     sec = campos.get("esfera_final_roteada", d["esfera_final_roteada"])
     whatsapp_waha.notificar_cidadao(
-        protocolo, f"📢 *Atualização da sua denúncia {protocolo}*\nO gestor da ouvidoria analisou o caso e ele segue "
+        protocolo, f"📢 *Atualização da sua denúncia {protocolo}*\nA equipe da ouvidoria analisou o caso e ele segue "
                    f"com a secretaria de *{sec}*.\nAcompanhe: https://falaai.microtecon.com.br")
     return db.obter_por_protocolo(protocolo)
 
@@ -135,11 +135,11 @@ def linha_do_tempo(d: dict) -> list[dict]:
                   if p["status"] == "aprovado" and d["protocolo"] in (p.get("protocolos") or [])), None)
     decisao = next((e for e in reversed(evs) if e["acao"].startswith("decisao_humana_")), None)
     if decisao:
-        titulo = ("Confirmada pelo gestor da ouvidoria" if decisao["acao"].endswith("confirmar")
-                  else f"Ajustada pelo gestor para a secretaria de {d.get('esfera_final_roteada')}")
+        titulo = ("Confirmada pela equipe da ouvidoria" if decisao["acao"].endswith("confirmar")
+                  else f"Ajustada pela equipe da ouvidoria para {d.get('esfera_final_roteada')}")
         passos.append({"titulo": titulo, "quando": decisao["criado_em"], "estado": "feito"})
     elif d["status"] == "aguardando_gestor":
-        passos.append({"titulo": "Avaliada pelo gestor da ouvidoria" if plano else "Em análise prioritária pelo gestor",
+        passos.append({"titulo": "Avaliada pela equipe da ouvidoria" if plano else "Em análise prioritária pela equipe da ouvidoria",
                        "quando": plano["decidido_em"] if plano else None, "estado": "feito" if plano else "atual"})
     if plano:
         passos.append({"titulo": f"Providência definida: {plano['titulo']}", "quando": plano["decidido_em"],

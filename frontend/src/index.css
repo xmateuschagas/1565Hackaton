@@ -8,3 +8,11 @@ body { -webkit-tap-highlight-color: transparent; }
 .prose-chat ul { list-style: disc; padding-left: 1.25rem; margin: 0.25rem 0; }
 .prose-chat ol { list-style: decimal; padding-left: 1.25rem; margin: 0.25rem 0; }
 .prose-chat code { background: #eef2f7; padding: 0 4px; border-radius: 4px; font-size: 0.85em; }
+
+.icone { font-family: "Material Symbols Rounded"; font-weight: normal; font-style: normal; font-size: 24px; line-height: 1;
+  letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; direction: ltr;
+  -webkit-font-smoothing: antialiased; font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24; }
+@keyframes surgir { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.surgir { animation: surgir 320ms cubic-bezier(.2,.7,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .surgir { animation: none; } html { scroll-behavior: auto; } }
+html { scroll-behavior: smooth; }

@@ -25,6 +25,37 @@ RX_SIM = re.compile(r"^\s*(sim|s|isso|isso mesmo|correto|est[aá] correto|sim, e
 OPCAO_ANONIMO = "Prefiro não me identificar"
 OPCOES_CONFIRMA = ["Sim, está correto", "Corrigir endereço"]
 OPCAO_LOCALIZACAO = "📍 Enviar minha localização"
+OPCAO_NOVA = "Fazer nova denúncia"
+OPCAO_ENCERRAR = "Encerrar atendimento"
+RX_PROTOCOLO = re.compile(r"\bDEN-\d{4}-\d{4}\b", re.I)
+RX_CODIGO = re.compile(r"^\s*([0-9A-F]{4})-?([0-9A-F]{4})-?([0-9A-F]{4})\s*$", re.I)
+
+
+def _consulta_protocolo(msg: str) -> str | None:
+    """Se o cidadão colar um protocolo ou código de verificação, devolve o andamento em linguagem simples."""
+    m, c = RX_PROTOCOLO.search(msg or ""), RX_CODIGO.match(msg or "")
+    d = None
+    if m:
+        d = db.obter_por_protocolo(m.group(0).upper())
+    elif c:
+        alvo = "".join(c.groups()).upper()
+        d = next((x for x in db.listar_denuncias() if (x.get("hash_registro") or "")[:12].upper() == alvo), None)
+    if not (m or c):
+        return None
+    if not d:
+        return "Não encontrei esse protocolo. 🤔 Confere se digitou certinho (ex.: *DEN-2026-0001*)?"
+    v = registro.visao_publica(d)
+    integ = "✔ Integridade verificada" if (v.get("integridade") or {}).get("status_auditoria") == "INTEGRO" else "⚠️ Integridade não confere"
+    passos = "\n".join(("✅ " if p["estado"] == "feito" else "⏳ " if p["estado"] == "atual" else "▫️ ") + p["titulo"]
+                       for p in v["linha_do_tempo"])
+    texto = (f"📄 *{v['protocolo']}*\n*Responsável:* {v.get('esfera_final_roteada') or 'em definição'}\n{integ}\n\n"
+             f"*Andamento:*\n{passos}")
+    if v.get("orientacao_externa"):
+        from .triagem import CONCESSIONARIAS
+        tel = CONCESSIONARIAS.get(v.get("encaminhamento_externo") or "", {}).get("telefone")
+        if tel:
+            texto += f"\n\n☎️ Atendimento direto: *{v['encaminhamento_externo']}*, {tel}"
+    return texto
 
 SCHEMA = {
     "type": "object",
@@ -147,7 +178,7 @@ def _midia(caminho: str, tipo: str):
 def _consolidar_resposta(d: dict) -> str:
     integ = (d.get("integridade") or {})
     cod = integ.get("codigo_verificacao") or formatar_codigo(d.get("hash_registro", "0" * 12))
-    status = {"aguardando_gestor": "Em análise prioritária pelo gestor",
+    status = {"aguardando_gestor": "Em análise prioritária pela equipe da ouvidoria",
               "encaminhada": "Encaminhada à secretaria", "erro": "Recebida (triagem manual)"}.get(d["status"], d["status"])
     linhas = [
         "✅ *Denúncia registrada!*",
@@ -187,9 +218,26 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
         return _resultado(s, "Tudo bem, cancelei este atendimento e apaguei o que você tinha enviado. "
                              "Quando quiser, é só mandar uma nova mensagem. 🙏")
 
-    if sessao["status"] == "finalizada":  # nova conversa depois de uma denúncia concluída
+    # consulta de protocolo no meio do chat, sem perder a conversa em andamento
+    consulta = _consulta_protocolo(msg) if msg and len(msg) <= 40 and not audio_path and not imagem_path else None
+    if consulta:
+        continuar = sessao["status"] == "coletando" and len(sessao["historico"]) > 2
+        return _resultado(sessao, consulta + ("\n\nPodemos continuar o seu relato de onde paramos. 😊" if continuar else ""),
+                          [] if continuar else [OPCAO_NOVA, OPCAO_ENCERRAR])
+
+    if sessao["status"] == "finalizada":  # depois do protocolo: encerrar ou nova denúncia
+        if msg.strip().lower() == OPCAO_ENCERRAR.lower() or re.match(r"^\s*(encerrar|finalizar|obrigad|valeu|tchau|n[aã]o,? obrigad)", msg, re.I):
+            db.resetar_sessao(session_id)
+            s = db._sessao_vazia(session_id, canal)
+            return _resultado(s, "Atendimento encerrado. Obrigada por ajudar a cuidar da cidade! 💚\n"
+                                 "Quando precisar, é só mandar uma nova mensagem.")
         db.resetar_sessao(session_id)
         sessao = db._sessao_vazia(session_id, canal)
+        if msg.strip().lower() == OPCAO_NOVA.lower():
+            fala = "Claro! 😊 Me conta: *o que está acontecendo?* Pode escrever, mandar foto ou áudio."
+            sessao["historico"] += [{"role": "cidadao", "text": msg}, {"role": "atendente", "text": fala}]
+            db.salvar_sessao(sessao)
+            return _resultado(sessao, fala)
 
     if not msg and not audio_path and not imagem_path:
         if not sessao["historico"]:
@@ -285,7 +333,16 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
     if not pronto:
         resposta, opcoes = r["resposta_cidadao"], r.get("opcoes_rapidas") or []
         # travas determinísticas, em ordem de prioridade
-        if onde and not falta_onde and not confirmado:
+        pede_endereco = any(w in resposta.lower() for w in ("endereç", "rua", "onde", "localiza", "bairro", "referência"))
+        pede_relato = bool(re.search(r"o que (est[aá]|aconte|houve|ocorr)|me cont|conte |descrev|relat", resposta.lower()))
+        if not tem_conteudo and not pede_relato:
+            resposta = "Para eu poder ajudar, me conta primeiro: *o que está acontecendo?* Pode escrever, mandar foto ou áudio."
+            opcoes = []
+        elif tem_conteudo and not onde and not pede_endereco:
+            resposta = ("Para a equipe chegar até o local, preciso do *endereço*: rua com número ou ponto de referência, "
+                        "e o bairro. Se preferir, envie sua localização.")
+            opcoes = [OPCAO_LOCALIZACAO]
+        elif onde and not falta_onde and not confirmado:
             resposta = f"📍 Só para confirmar o endereço: *{onde}*. Está correto?"
             opcoes = OPCOES_CONFIRMA
             dados["_aguardando_confirmacao"] = True
@@ -302,6 +359,9 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
             resposta = "Tem *alguém em perigo agora* por causa disso?"
             opcoes = ["Sim", "Não"]
         elif falta_onde and tem_conteudo:
+            if not pede_endereco:
+                resposta = ("O endereço ainda não ficou claro. 🙂 Me diz a *rua com número ou um ponto de referência, "
+                            "e o bairro*, ou envie sua localização.")
             opcoes = [o for o in opcoes if "localiza" not in o.lower()] + [OPCAO_LOCALIZACAO]
         if any(o in db.ESFERAS for o in opcoes) or "secretaria" in resposta.lower():
             # trava: o cidadão não escolhe secretaria; segue para a próxima informação
@@ -338,7 +398,8 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
     if email:
         notificacao.enviar_resumo_async(email, contrato, d["id"])  # sem SMTP, só registra na trilha
     if enviado:
-        resposta += f"\n📧 Enviei o protocolo e o resumo para *{_mascarar_email(email)}*."
+        resposta += (f"\n📧 Enviei o protocolo e o resumo para *{_mascarar_email(email)}*. "
+                     "Se não chegar em alguns minutos, dá uma olhadinha na caixa de *spam* ou lixo eletrônico.")
     elif email:
         resposta += "\n📝 *Anote o protocolo e o código* acima. A ouvidoria pode te contatar pelo e-mail informado."
     sessao["status"], sessao["protocolo"] = "finalizada", d["protocolo"]
@@ -346,7 +407,8 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
         db.vincular_protocolo_whatsapp(d["protocolo"], session_id[3:])
     sessao["historico"].append({"role": "atendente", "text": resposta})
     db.salvar_sessao(sessao)
-    return _resultado(sessao, resposta, ["Fazer outra denúncia"], denuncia=contrato | {"email_enviado_para": _mascarar_email(email) if enviado else None})
+    resposta += "\n\nPosso ajudar em mais alguma coisa? Você pode *fazer uma nova denúncia* ou *encerrar o atendimento*."
+    return _resultado(sessao, resposta, [OPCAO_NOVA, OPCAO_ENCERRAR], denuncia=contrato | {"email_enviado_para": _mascarar_email(email) if enviado else None})
 
 
 def _mascarar_email(e: str) -> str:

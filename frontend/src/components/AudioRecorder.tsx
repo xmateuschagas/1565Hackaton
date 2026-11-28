@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import Icone from "./Icone";
 
 interface Props {
   desabilitado?: boolean;
@@ -51,7 +52,7 @@ export default function AudioRecorder({ desabilitado, onGravado }: Props) {
       <button type="button" onClick={alternar} disabled={desabilitado}
         aria-label={gravando ? "Parar gravação" : "Gravar áudio"}
         className={`flex h-11 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-white transition disabled:opacity-40 ${gravando ? "animate-pulse bg-red-600" : "bg-slate-700 hover:bg-slate-800"}`}>
-        {gravando ? <>⏹ <span className="font-mono text-sm">{String(Math.floor(segundos / 60)).padStart(2, "0")}:{String(segundos % 60).padStart(2, "0")}</span></> : "🎙️"}
+        {gravando ? <><Icone nome="pause" /> <span className="font-mono text-sm">{String(Math.floor(segundos / 60)).padStart(2, "0")}:{String(segundos % 60).padStart(2, "0")}</span></> : <Icone nome="mic" />}
       </button>
       <input ref={inputNativo} type="file" accept="audio/*" capture className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onGravado(f); e.target.value = ""; }} />

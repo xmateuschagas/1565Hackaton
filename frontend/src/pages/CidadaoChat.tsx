@@ -3,8 +3,9 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import AudioRecorder from "../components/AudioRecorder";
 import ChatBubble, { type MensagemChat } from "../components/ChatBubble";
 import ConsultaModal from "../components/ConsultaModal";
+import Icone from "../components/Icone";
 import LoginModal from "../components/LoginModal";
-import { api, auth, novoSessionId, postJson } from "../services/api";
+import { api, novoSessionId, postJson } from "../services/api";
 import type { RespostaAtendente } from "../types/ouvidoria";
 
 const CHAVE_SESSAO = "falaai.session";
@@ -39,7 +40,11 @@ export default function CidadaoChat() {
   const fim = useRef<HTMLDivElement>(null);
   const inputFoto = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { fim.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, ocupado]);
+  // rolagem suave até a última mensagem, depois que o novo balão termina de aparecer
+  useEffect(() => {
+    const t = window.setTimeout(() => fim.current?.scrollIntoView({ behavior: "smooth", block: "end" }), 60);
+    return () => window.clearTimeout(t);
+  }, [msgs, ocupado]);
   useEffect(() => () => { if (previa) URL.revokeObjectURL(previa); }, [previa]);
 
   function escolherFoto(f: File | undefined) {
@@ -80,7 +85,11 @@ export default function CidadaoChat() {
     setOcupado(true);
     try {
       const r = await api<RespostaAtendente>("/api/cidadao/chat", { method: "POST", body: fd });
-      setMsgs((m) => [...m, { id: id(), autor: "agente", texto: r.denuncia ? "" : r.resposta, opcoes: r.opcoes_rapidas, denuncia: r.denuncia }]);
+      // com comprovante, o cartão mostra os dados; o balão fica só com o aviso de e-mail e a pergunta final
+      const textoFinal = r.denuncia
+        ? r.resposta.split("\n").filter((l) => /^(📧|📝)|Posso ajudar/.test(l)).join("\n")
+        : r.resposta;
+      setMsgs((m) => [...m, { id: id(), autor: "agente", texto: textoFinal, opcoes: r.opcoes_rapidas, denuncia: r.denuncia }]);
       if (t.toLowerCase() === "#sair" || t.toLowerCase() === "#cancelar") novaConversa(false);
     } catch (e) {
       setMsgs((m) => [...m, { id: id(), autor: "agente", texto: `Tive um problema para processar: ${(e as Error).message}. Pode tentar de novo?` }]);
@@ -98,13 +107,9 @@ export default function CidadaoChat() {
   }
 
   function opcao(o: string) {
-    if (o === "Fazer outra denúncia") { novaConversa(); return; }
+    if (o === "Fazer nova denúncia" || o === "Fazer outra denúncia") { novaConversa(); return; }
     if (o.includes("localização")) { enviarLocalizacao(); return; }
     enviar(o);
-  }
-
-  function areaGestor() {
-    if (auth.logado()) nav("/painel"); else setLogin(true);
   }
 
   return (
@@ -118,12 +123,11 @@ export default function CidadaoChat() {
             <h1 className="truncate text-base font-bold leading-tight">Fala Aí · Ouvidoria Inteligente</h1>
             <p className="flex items-center gap-1.5 text-xs text-emerald-300"><span className="h-2 w-2 rounded-full bg-emerald-400" />Agente Online</p>
           </div>
-          <button onClick={() => setConsulta(true)} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium hover:bg-white/20 sm:text-sm">🔎 Consultar protocolo</button>
-          <button onClick={areaGestor} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium hover:bg-white/20 sm:text-sm">Área do Gestor</button>
+          <button onClick={() => setConsulta(true)} className="flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium transition hover:bg-white/20 sm:text-sm"><Icone nome="search" className="!text-[20px]" />Consultar protocolo</button>
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto">
+      <main className="flex-1 overflow-y-auto scroll-smooth">
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5">
           <p className="mx-auto rounded-full bg-white px-3 py-1 text-center text-[11px] text-slate-500 shadow-sm">
             🔒 CPF, telefone, e-mail e placas são mascarados antes de chegar à IA · GPS da foto é removido
@@ -161,16 +165,16 @@ export default function CidadaoChat() {
           )}
           <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
             <button type="button" onClick={() => inputFoto.current?.click()} disabled={ocupado} aria-label="Anexar foto"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl hover:bg-slate-200 disabled:opacity-40">📷</button>
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl hover:bg-slate-200 disabled:opacity-40"><Icone nome="photo_camera" className="text-slate-700" /></button>
             <button type="button" onClick={enviarLocalizacao} disabled={ocupado} aria-label="Enviar minha localização" title="Enviar minha localização"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl hover:bg-slate-200 disabled:opacity-40">📍</button>
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl hover:bg-slate-200 disabled:opacity-40"><Icone nome="location_on" className="text-slate-700" /></button>
             <input ref={inputFoto} type="file" accept="image/*" className="hidden" onChange={(e) => { escolherFoto(e.target.files?.[0]); e.target.value = ""; }} />
             <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={1} placeholder="Escreva sua mensagem…"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
               className="max-h-32 min-h-[44px] flex-1 resize-none rounded-2xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-base outline-none focus:border-teal-600" />
             <AudioRecorder desabilitado={ocupado} onGravado={(f) => enviar(undefined, undefined, f)} />
             <button disabled={ocupado || (!texto.trim() && !foto && !audioAnexo)} aria-label="Enviar"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-700 text-lg text-white hover:bg-teal-800 disabled:opacity-40">➤</button>
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-700 text-lg text-white hover:bg-teal-800 disabled:opacity-40"><Icone nome="send" /></button>
           </form>
         </div>
       </footer>

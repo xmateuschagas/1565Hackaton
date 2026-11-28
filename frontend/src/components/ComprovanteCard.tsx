@@ -16,7 +16,7 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
       <div className="mt-1"><SeloIntegridade i={i} /></div>
       <dl className="mt-3 space-y-1 text-sm">
         <div><dt className="inline font-semibold">Secretaria: </dt><dd className="inline">{d.esfera_final_roteada ?? "em definição"}</dd></div>
-        <div><dt className="inline font-semibold">Status: </dt><dd className="inline">{d.status === "aguardando_gestor" ? "em análise prioritária pelo gestor" : d.status === "encaminhada" ? "encaminhada à secretaria" : d.status}</dd></div>
+        <div><dt className="inline font-semibold">Status: </dt><dd className="inline">{d.status === "aguardando_gestor" ? "em análise prioritária" : d.status === "encaminhada" ? "encaminhada à secretaria" : d.status}</dd></div>
         {d.sintese_fatos && <div><dt className="inline font-semibold">Fatos: </dt><dd className="inline">{d.sintese_fatos}</dd></div>}
       </dl>
       {d.encaminhamento_externo && d.orientacao_externa && (
@@ -35,7 +35,7 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
       {d.nivel_urgencia === "CRÍTICO" && !d.encaminhamento_externo && (
         <p className="mt-2 text-sm font-medium text-red-700">⚠️ Se há risco à vida agora, ligue 190 (polícia) ou 192 (SAMU).</p>
       )}
-      {d.email_enviado_para && <p className="mt-2 text-sm text-teal-800">📧 Protocolo e resumo enviados para <b>{d.email_enviado_para}</b>.</p>}
+      {d.email_enviado_para && <p className="mt-2 text-sm text-teal-800">📧 Protocolo e resumo enviados para <b>{d.email_enviado_para}</b>. Se não chegar em alguns minutos, confira a caixa de spam ou lixo eletrônico.</p>}
       <p className="mt-2 break-all text-[11px] text-slate-500">SHA-256: {i?.hash_registro}</p>
       {onNova && (
         <button onClick={onNova} className="mt-3 w-full rounded-xl bg-teal-700 py-2 text-sm font-semibold text-white hover:bg-teal-800">

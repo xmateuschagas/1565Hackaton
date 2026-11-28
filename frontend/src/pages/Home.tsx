@@ -1,5 +1,4 @@
-import { Link, useNavigate } from "react-router-dom";
-import { auth } from "../services/api";
+import { Link } from "react-router-dom";
 
 const Icone = ({ nome }: { nome: "chat" | "shield" | "route" | "check" | "file" | "clock" }) => {
   const paths = {
@@ -20,12 +19,10 @@ const etapas = [
 ];
 
 export default function Home() {
-  const navigate = useNavigate();
-  const abrirGestor = () => navigate(auth.logado() ? "/painel" : "/denunciar?login=1");
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-white/10 bg-navy-900 text-white">
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-navy-900/95 text-white shadow-md backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center gap-4 px-5 py-4">
           <Link to="/" className="flex items-center gap-3" aria-label="Fala Aí — página inicial">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-400 font-black text-navy-900">FA</span>
@@ -36,7 +33,7 @@ export default function Home() {
             <a href="#seguranca" className="hover:text-white">Privacidade e segurança</a>
             <Link to="/denunciar" className="hover:text-white">Consultar protocolo</Link>
           </nav>
-          <button onClick={abrirGestor} className="ml-2 rounded-lg border border-white/20 px-3 py-2 text-sm font-semibold hover:bg-white/10">Acesso do gestor</button>
+          <Link to="/denunciar" className="ml-2 rounded-lg bg-teal-400 px-3 py-2 text-sm font-semibold text-navy-900 hover:bg-teal-300">Fazer denúncia</Link>
         </div>
       </header>
 
@@ -91,12 +88,12 @@ export default function Home() {
 
         <section id="seguranca" className="scroll-mt-20 border-y border-slate-200 bg-slate-100 py-20">
           <div className="mx-auto grid max-w-7xl gap-12 px-5 lg:grid-cols-[.8fr_1.2fr] lg:items-center">
-            <div><span className="text-sm font-bold uppercase tracking-widest text-teal-700">Confiança desde o envio</span><h2 className="mt-3 text-3xl font-black tracking-tight text-navy-900 sm:text-4xl">Privacidade, integridade e decisão humana.</h2><p className="mt-5 leading-7 text-slate-600">O uso de inteligência artificial auxilia a triagem, mas casos críticos, inconsistentes ou de baixa confiança ficam sujeitos à revisão do gestor.</p></div>
+            <div><span className="text-sm font-bold uppercase tracking-widest text-teal-700">Confiança desde o envio</span><h2 className="mt-3 text-3xl font-black tracking-tight text-navy-900 sm:text-4xl">Privacidade, integridade e decisão humana.</h2><p className="mt-5 leading-7 text-slate-600">O uso de inteligência artificial auxilia a triagem, mas casos críticos, inconsistentes ou de baixa confiança passam pela revisão humana da equipe da ouvidoria.</p></div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-2xl border border-slate-200 bg-white p-5"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-700"><Icone nome="shield" /></span><h3 className="mt-4 font-bold text-navy-900">Proteção de dados</h3><p className="mt-2 text-sm leading-6 text-slate-600">CPF, telefone, e-mail e placas no relato são mascarados antes da análise automatizada.</p></div>
               <div className="rounded-2xl border border-slate-200 bg-white p-5"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Icone nome="file" /></span><h3 className="mt-4 font-bold text-navy-900">Comprovante digital</h3><p className="mt-2 text-sm leading-6 text-slate-600">Cada manifestação recebe protocolo e código para verificação da integridade do registro.</p></div>
               <div className="rounded-2xl border border-slate-200 bg-white p-5"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><Icone nome="route" /></span><h3 className="mt-4 font-bold text-navy-900">Encaminhamento inteligente</h3><p className="mt-2 text-sm leading-6 text-slate-600">A secretaria responsável é definida a partir dos fatos, sem depender do conhecimento do cidadão.</p></div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-5"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-50 text-violet-700"><Icone nome="clock" /></span><h3 className="mt-4 font-bold text-navy-900">Trilha de decisões</h3><p className="mt-2 text-sm leading-6 text-slate-600">Análises, encaminhamentos e decisões do gestor ficam registrados para consulta.</p></div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-5"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-50 text-violet-700"><Icone nome="clock" /></span><h3 className="mt-4 font-bold text-navy-900">Trilha de decisões</h3><p className="mt-2 text-sm leading-6 text-slate-600">Análises, encaminhamentos e decisões da equipe ficam registrados para consulta.</p></div>
             </div>
           </div>
         </section>
@@ -115,7 +112,7 @@ export default function Home() {
         <div className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-8 text-sm text-slate-600 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy-900 text-xs font-black text-white">FA</span><span><b className="block text-navy-900">Fala Aí</b><small>Ouvidoria Inteligente</small></span></div>
           <p className="sm:ml-auto">Atendimento digital para manifestações municipais.</p>
-          <button onClick={abrirGestor} className="text-left font-semibold text-navy-900 hover:text-teal-700">Acesso do gestor</button>
+
         </div>
       </footer>
     </div>

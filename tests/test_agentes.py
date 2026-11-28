@@ -72,6 +72,17 @@ class TravasDoAtendente(BancoLimpo):
         self.assertEqual(r["status"], "coletando")
         self.assertIn("perigo", r["resposta"].lower())
 
+    def test_nao_avanca_sem_saber_o_que_aconteceu(self):
+        with self._modelo(_resposta({"quando": "hoje"}, False, "Quando isso aconteceu?", ["Agora", "Hoje"])):
+            r = atendente.conversar("web:sem-relato", "web", "boa tarde, preciso de ajuda")
+        self.assertIn("o que está acontecendo", r["resposta"])
+
+    def test_nao_avanca_sem_endereco(self):
+        with self._modelo(_resposta({"texto": "Lixo na calçada"}, False, "Quando isso aconteceu?", ["Agora", "Hoje"])):
+            r = atendente.conversar("web:sem-endereco", "web", "Tem lixo acumulado na calçada")
+        self.assertIn("endereço", r["resposta"])
+        self.assertIn(atendente.OPCAO_LOCALIZACAO, r["opcoes_rapidas"])
+
     def test_nao_oferece_secretaria_como_opcao(self):
         sid = "web:teste-secretaria"
         with self._modelo(_resposta({"texto": "Lixo na calçada"}, False, "Qual secretaria você acha que é?",
@@ -86,6 +97,35 @@ class TravasDoAtendente(BancoLimpo):
         r = atendente.conversar(sid, "web", "#sair")
         self.assertIn("cancelei", r["resposta"].lower())
         self.assertEqual(db.obter_sessao(sid)["historico"], [])
+
+
+class ConversaDepoisDoProtocolo(BancoLimpo):
+    def test_protocolo_no_chat_mostra_andamento(self):
+        d = db.criar_denuncia("Saúde", "teste", None, None)
+        db.atualizar_denuncia(d["id"], status="encaminhada", esfera_final_roteada="Saúde (SMS)")
+        r = atendente.conversar("web:consulta", "web", d["protocolo"].lower())
+        self.assertIn(d["protocolo"], r["resposta"])
+        self.assertIn("Andamento", r["resposta"])
+        self.assertNotIn("gestor", r["resposta"].lower())
+
+    def test_protocolo_inexistente(self):
+        r = atendente.conversar("web:consulta2", "web", "DEN-2026-9999")
+        self.assertIn("Não encontrei", r["resposta"])
+
+    def test_encerrar_apos_protocolo(self):
+        sessao = db._sessao_vazia("web:fim", "web")
+        sessao["status"], sessao["protocolo"] = "finalizada", "DEN-2026-0001"
+        db.salvar_sessao(sessao)
+        r = atendente.conversar("web:fim", "web", atendente.OPCAO_ENCERRAR)
+        self.assertIn("encerrado", r["resposta"].lower())
+
+    def test_nova_denuncia_apos_protocolo(self):
+        sessao = db._sessao_vazia("web:nova", "web")
+        sessao["status"], sessao["protocolo"] = "finalizada", "DEN-2026-0001"
+        db.salvar_sessao(sessao)
+        r = atendente.conversar("web:nova", "web", atendente.OPCAO_NOVA)
+        self.assertEqual(r["status"], "coletando")
+        self.assertIn("acontecendo", r["resposta"])
 
 
 class InjectionVaiParaOGestor(BancoLimpo):

@@ -101,7 +101,7 @@ Abra https://falaai.microtecon.com.br, entre em "Fazer denúncia" (ou direto em 
 
 `Dois homens armados assaltaram o ônibus na Av. Brasil, passarela 10. Uma senhora levou uma coronhada. Meu CPF é 123.456.789-09.`
 
-Responda às perguntas (os botões ajudam) e confirme o endereço. No fim aparece o comprovante com protocolo, código de verificação, selo de integridade, a secretaria que recebeu o caso e a linha do tempo. O CPF aparece mascarado no registro. Em "Consultar protocolo" dá para colar o código e ver o andamento.
+Responda às perguntas (os botões ajudam) e confirme o endereço. A assistente não avança sem saber o que aconteceu e onde. No fim aparece o comprovante com protocolo, código de verificação, selo de integridade, a secretaria que recebeu o caso e a linha do tempo. O CPF aparece mascarado no registro. Depois ela pergunta se você quer fazer uma nova denúncia ou encerrar. Para acompanhar, cole o protocolo ou o código no próprio chat (ou em "Consultar protocolo") e veja o andamento.
 
 Um segundo exemplo, de um caso que não é da prefeitura:
 
@@ -111,11 +111,11 @@ O caso vai para Concessionária / Serviço Externo, com a Light como responsáve
 
 Pelo WhatsApp, mande qualquer mensagem para (21) 92044-7795. A conversa é a mesma, com opções numeradas: basta responder 1 ou 2. Texto e localização funcionam; foto e áudio pelo WhatsApp ainda não foram testados com o conector.
 
-Para ver o lado do gestor, clique em "Área do Gestor" e use o acesso de demonstração enviado aos jurados em particular. Ali estão as decisões pendentes, os alertas do Sentinela, o briefing de 24h, os planos de ação para aprovar e o botão que audita todos os selos.
+Para ver o lado do gestor, abra https://falaai.microtecon.com.br/painel e use o acesso de demonstração enviado aos jurados em particular (o link não aparece para o cidadão). Ali estão as decisões pendentes, os alertas do Sentinela, o briefing de 24h, os planos de ação para aprovar e o botão que audita todos os selos.
 
 O gestor também pode entrar pelo WhatsApp mandando `#gestor <senha>` para o mesmo número. A partir daí recebe os casos críticos e os alertas sem precisar abrir o painel, pede `briefing` ou `pendentes` e decide com `confirmar DEN-2026-0001` ou `reencaminhar DEN-2026-0001 para Defesa Civil`. O cidadão que fez a denúncia pelo WhatsApp recebe o aviso da decisão.
 
-Para rodar os 34 testes automatizados, na raiz do repositório (não precisam de rede nem de chave):
+Para rodar os 40 testes automatizados, na raiz do repositório (não precisam de rede nem de chave):
 
 ```bash
 python -m unittest discover -s tests -t .
@@ -163,7 +163,7 @@ python scripts/massa_teste.py http://localhost:8000
 python -m unittest discover -s tests -t .
 ```
 
-São 34 testes que rodam sem rede, com o modelo simulado. Eles cobrem a máscara de dados pessoais, o detector de prompt injection, a remoção de EXIF, os tokens do gestor e o selo de integridade (alteração e exclusão de registros são detectadas, e mudanças da triagem não quebram o selo). Também testam as travas impostas aos agentes: o atendente não registra sem endereço confirmado nem sem a resposta sobre risco, não oferece lista de secretarias e não envia o e-mail ao modelo. Por fim, verificam a migração de bancos antigos sem quebrar o selo, o encaminhamento para a Light com risco elétrico, a fronteira entre Rioluz e Light, que a IA não consegue inventar uma concessionária, que tentativas de manipulação vão para o gestor, que o Sentinela descarta alertas com protocolo inventado ou repetido e que as decisões do gestor ficam na trilha.
+São 40 testes que rodam sem rede, com o modelo simulado. Eles cobrem a máscara de dados pessoais, o detector de prompt injection, a remoção de EXIF, os tokens do gestor e o selo de integridade (alteração e exclusão de registros são detectadas, e mudanças da triagem não quebram o selo). Também testam as travas impostas aos agentes: o atendente não registra sem endereço confirmado nem sem a resposta sobre risco, não oferece lista de secretarias e não envia o e-mail ao modelo. Por fim, verificam a migração de bancos antigos sem quebrar o selo, o encaminhamento para a Light com risco elétrico, a fronteira entre Rioluz e Light, que a IA não consegue inventar uma concessionária, que tentativas de manipulação vão para o gestor, que o Sentinela descarta alertas com protocolo inventado ou repetido e que as decisões do gestor ficam na trilha.
 
 ## WhatsApp
 
