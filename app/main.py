@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import atendente, db, geo, orquestrador, registro, triagem
+from . import atendente, db, geo, orquestrador, registro, sentinela, triagem
 from .security_integrity import (checar_credenciais, checar_segredo_webhook, criar_token_gestor,
                                  validar_token_gestor)
 
@@ -21,6 +21,8 @@ app = FastAPI(title="Ouvidoria Inteligente — Orquestrador Multiagente de Denú
 @app.on_event("startup")
 def _startup():
     db.init()
+    if os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"):
+        sentinela.iniciar_ronda()
 
 
 _contrato = registro.contrato
@@ -285,6 +287,33 @@ def decidir_plano(pid: int, dec: DecisaoPlano, g: str = Depends(exigir_gestor)):
     p = db.decidir_plano(pid, "aprovado" if dec.aprovar else "rejeitado", quem, dec.nota)
     db.log(None, f"Gestor ({quem})", "plano_" + p["status"], {"plano_id": pid, "nota": dec.nota})
     return p
+
+
+@app.get("/api/alertas")
+def alertas(status: str | None = None, _g: str = Depends(exigir_gestor)):
+    return db.listar_alertas(status)
+
+
+@app.post("/api/alertas/rodar")
+async def alertas_rodar(_g: str = Depends(exigir_gestor)):
+    from starlette.concurrency import run_in_threadpool
+    novos = await run_in_threadpool(sentinela.rodar, "pedido do gestor")
+    return {"novos": novos}
+
+
+class DecisaoAlerta(BaseModel):
+    acao: str  # reconhecer | descartar
+    nota: str | None = None
+
+
+@app.post("/api/alertas/{aid}/decisao")
+def decidir_alerta(aid: int, dec: DecisaoAlerta, g: str = Depends(exigir_gestor)):
+    if dec.acao not in ("reconhecer", "descartar") or not db.obter_alerta(aid):
+        raise HTTPException(422, "acao deve ser 'reconhecer' ou 'descartar'")
+    quem = db.obter_perfil().get("nome") or g
+    a = db.decidir_alerta(aid, "reconhecido" if dec.acao == "reconhecer" else "descartado", quem, dec.nota)
+    db.log(None, f"Gestor ({quem})", f"alerta_{a['status']}", {"alerta_id": aid, "nota": dec.nota})
+    return a
 
 
 # ---------------- SPA (React) ----------------

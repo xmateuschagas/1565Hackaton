@@ -104,3 +104,18 @@ export interface Verificacao extends Integridade {
   protocolo: string;
   criado_em: string;
 }
+
+export interface AlertaSentinela {
+  id: number;
+  criado_em: string;
+  tipo: "sla_critico" | "padrao" | "risco_cruzado";
+  severidade: Urgencia;
+  titulo: string;
+  mensagem: string;
+  acao_sugerida: string | null;
+  protocolos: string[];
+  status: "novo" | "reconhecido" | "descartado" | "substituido";
+  decidido_por: string | null;
+  decidido_em: string | null;
+  nota_gestor: string | null;
+}

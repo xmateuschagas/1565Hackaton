@@ -1,5 +1,5 @@
 import type { Denuncia } from "../types/ouvidoria";
-import { AvisoReroteamento, BadgeUrgencia, SeloIntegridade } from "./Selos";
+import { BadgeUrgencia, SeloIntegridade } from "./Selos";
 
 export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: () => void }) {
   const i = d.integridade;
@@ -18,7 +18,11 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
         <div><dt className="inline font-semibold">Status: </dt><dd className="inline">{d.status === "aguardando_gestor" ? "em análise prioritária pelo gestor" : d.status === "encaminhada" ? "encaminhada à secretaria" : d.status}</dd></div>
         {d.sintese_fatos && <div><dt className="inline font-semibold">Fatos: </dt><dd className="inline">{d.sintese_fatos}</dd></div>}
       </dl>
-      <div className="mt-3"><AvisoReroteamento d={d} /></div>
+      {d.esfera_final_roteada && (
+        <div className="mt-3 rounded-lg border border-teal-200 bg-white p-3 text-sm text-teal-900">
+          📨 Encaminhamos sua denúncia para a secretaria de <b>{d.esfera_final_roteada}</b>, que é a responsável por esse tipo de caso.
+        </div>
+      )}
       {d.nivel_urgencia === "CRÍTICO" && (
         <p className="mt-2 text-sm font-medium text-red-700">⚠️ Se há risco à vida agora, ligue 190 (polícia) ou 192 (SAMU).</p>
       )}

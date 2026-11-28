@@ -131,9 +131,9 @@ def _consolidar_resposta(d: dict) -> str:
         f"*Secretaria:* {d.get('esfera_final_roteada') or 'em definição'}",
         f"*Status:* {status}",
     ]
-    if d.get("houve_reroteamento"):
-        linhas.append(f"🔀 Seu palpite era _{d['esfera_informada_cidadao']}_, mas o caso é de "
-                      f"*{d['esfera_final_roteada']}*.")
+    if d.get("esfera_final_roteada"):
+        linhas.append(f"📨 Encaminhamos sua denúncia para a secretaria de *{d['esfera_final_roteada']}*, "
+                      "que é a responsável por esse tipo de caso.")
     if d.get("nivel_urgencia") == "CRÍTICO":
         linhas.append("⚠️ Caso marcado como *CRÍTICO*. Se houver risco à vida agora, ligue *190* ou *192*.")
     linhas.append("Guarde o código: com ele você confere que sua denúncia não foi alterada.")

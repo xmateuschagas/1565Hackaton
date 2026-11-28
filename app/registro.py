@@ -69,4 +69,7 @@ def registrar(esfera: str, texto: str = "", onde: str = "", quando: str = "", ri
     db.log(d["id"], "Selo de Integridade", "registro_selado",
            {"hash_anterior": d["hash_anterior"], "hash_registro": d["hash_registro"],
             "codigo_verificacao": formatar_codigo(d["hash_registro"])})
-    return triagem.processar(d["id"])
+    d = triagem.processar(d["id"])
+    from . import sentinela
+    sentinela.disparar(f"nova denúncia {d['protocolo']}")
+    return d

@@ -71,6 +71,21 @@ CREATE TABLE IF NOT EXISTS sessoes_chat (
     protocolo TEXT,
     atualizado_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS alertas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    criado_em TEXT NOT NULL,
+    tipo TEXT NOT NULL,                   -- sla_critico | padrao | risco_cruzado
+    severidade TEXT NOT NULL,             -- BAIXO | MÉDIO | ALTO | CRÍTICO
+    titulo TEXT NOT NULL,
+    mensagem TEXT NOT NULL,
+    acao_sugerida TEXT,
+    protocolos TEXT,                      -- JSON list
+    assinatura TEXT UNIQUE,               -- evita alerta repetido para o mesmo conjunto
+    status TEXT NOT NULL,                 -- novo | reconhecido | descartado
+    decidido_por TEXT,
+    decidido_em TEXT,
+    nota_gestor TEXT
+);
 CREATE TABLE IF NOT EXISTS planos_acao (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     criado_em TEXT NOT NULL,
@@ -317,3 +332,40 @@ def salvar_sessao(s: dict) -> dict:
 def resetar_sessao(session_id: str):
     with conn() as c:
         c.execute("DELETE FROM sessoes_chat WHERE session_id=?", (session_id,))
+
+
+# ---------- alertas do Agente Sentinela ----------
+
+def criar_alerta(tipo, severidade, titulo, mensagem, acao_sugerida, protocolos, assinatura) -> dict | None:
+    with conn() as c:
+        try:
+            cur = c.execute(
+                "INSERT INTO alertas (criado_em, tipo, severidade, titulo, mensagem, acao_sugerida, protocolos,"
+                " assinatura, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'novo')",
+                (agora(), tipo, severidade, titulo, mensagem, acao_sugerida,
+                 json.dumps(protocolos, ensure_ascii=False), assinatura))
+        except sqlite3.IntegrityError:
+            return None  # já alertado
+        aid = cur.lastrowid
+    return obter_alerta(aid)
+
+
+def obter_alerta(aid: int) -> dict | None:
+    with conn() as c:
+        return _row(c.execute("SELECT * FROM alertas WHERE id=?", (aid,)).fetchone())
+
+
+def listar_alertas(status: str | None = None) -> list[dict]:
+    q, p = "SELECT * FROM alertas", []
+    if status:
+        q += " WHERE status=?"
+        p.append(status)
+    with conn() as c:
+        return [_row(r) for r in c.execute(q + " ORDER BY id DESC LIMIT 100", p).fetchall()]
+
+
+def decidir_alerta(aid: int, status: str, quem: str, nota: str | None):
+    with conn() as c:
+        c.execute("UPDATE alertas SET status=?, decidido_por=?, decidido_em=?, nota_gestor=? WHERE id=?",
+                  (status, quem, agora(), nota, aid))
+    return obter_alerta(aid)

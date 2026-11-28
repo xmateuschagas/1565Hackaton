@@ -111,7 +111,13 @@ def auditar_integridade() -> dict:
     return {"total": len(res), "violados": [r for r in res if r["status_auditoria"] != "INTEGRO"]}
 
 
-FERRAMENTAS = {f.__name__: f for f in (consultar_denuncias, detalhar_denuncia, estatisticas,
+def listar_alertas_sentinela() -> dict:
+    """Lista os alertas que o Agente Sentinela levantou sozinho (padrões, riscos cruzados, prazos estourados) e ainda não foram tratados."""
+    return {"alertas": [{k: a[k] for k in ("id", "tipo", "severidade", "titulo", "mensagem", "acao_sugerida", "protocolos")}
+                        for a in db.listar_alertas("novo")]}
+
+
+FERRAMENTAS = {f.__name__: f for f in (listar_alertas_sentinela, consultar_denuncias, detalhar_denuncia, estatisticas,
                                         salvar_perfil_gestor, propor_plano_acao, auditar_integridade)}
 
 
@@ -129,6 +135,7 @@ def _sistema() -> str:
         "- Diagnóstico sempre em 4 eixos: 1. Problema, 2. Causa, 3. Risco, 4. Frentes Sugeridas.\n"
         "- Ao recomendar ações concretas, registre-as com propor_plano_acao. O plano fica como rascunho: "
         "diga ao gestor que ele precisa aprovar no painel. Você NÃO executa ações.\n"
+        "- Em briefings, consulte também listar_alertas_sentinela e destaque os alertas novos.\n"
         "- Mencione casos em 'aguardando_gestor' e explique por que precisam da decisão dele.\n"
         "- Se o gestor disser o nome ou pedir outro tom, chame salvar_perfil_gestor.\n"
         "- Português do Brasil, markdown simples."

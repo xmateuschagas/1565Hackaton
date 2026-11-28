@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import AlertasSentinela from "../components/AlertasSentinela";
 import DetalheDenuncia from "../components/DetalheDenuncia";
 import Modal from "../components/Modal";
 import { BadgeStatus, BadgeUrgencia, SeloIntegridade } from "../components/Selos";
@@ -100,6 +101,8 @@ export default function PainelGestor() {
 
       <main className="mx-auto grid max-w-7xl gap-4 p-4 lg:grid-cols-2">
         {erro && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800 lg:col-span-2">{erro}</p>}
+
+        <AlertasSentinela onAbrir={abrir} onMudou={carregar} />
 
         <Card titulo={`Decisões pendentes (${pendentes.length})`} className="border-l-4 border-l-amber-500 lg:col-span-2">
           {pendentes.length === 0 ? <p className="text-sm text-slate-500">Nada pendente. ✅</p> : (
