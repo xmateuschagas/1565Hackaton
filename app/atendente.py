@@ -12,13 +12,19 @@ import re
 
 from google.genai import types
 
-from . import db, registro
+from . import db, notificacao, registro
 from .llm import gerar_json
 from .security_integrity import AVISO_INJECTION, formatar_codigo, isolar_relato, mascarar_pii
 
 CANCELAR = {"#sair", "#cancelar"}
 CAMPOS = ("esfera", "texto", "onde", "quando", "risco_imediato", "anonimato")
 ESFERAS_OK = db.ESFERAS + [db.NAO_SEI]
+RX_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+RX_SIM = re.compile(r"^\s*(sim|s|isso|isso mesmo|correto|est[aá] correto|sim, est[aá] correto|confirmo|exato|certo|"
+                    r"pode ser|ok|confirmado)\b", re.I)
+OPCAO_ANONIMO = "Prefiro não me identificar"
+OPCOES_CONFIRMA = ["Sim, está correto", "Corrigir endereço"]
+OPCAO_LOCALIZACAO = "📍 Enviar minha localização"
 
 SCHEMA = {
     "type": "object",
@@ -32,13 +38,16 @@ SCHEMA = {
                 "esfera": {"type": "string", "enum": ESFERAS_OK + [""],
                            "description": "Palpite do cidadão sobre a secretaria; '' se ainda não perguntado."},
                 "texto": {"type": "string", "description": "O que aconteceu, nas palavras do cidadão, consolidado."},
-                "onde": {"type": "string"},
+                "onde": {"type": "string", "description": "Endereço do problema: rua, número ou referência, bairro."},
+                "endereco_suficiente": {"type": "boolean",
+                                        "description": "true se 'onde' permite a equipe chegar ao local (rua + número, "
+                                                       "ou rua + ponto de referência, com bairro). Só bairro/cidade = false."},
                 "quando": {"type": "string"},
                 "risco_imediato": {"type": "string", "description": "'Sim: …' ou 'Não'. '' se ainda não respondido."},
                 "anonimato": {"type": "string", "enum": ["anonimo", "identificado", ""],
-                              "description": "'identificado' só se o cidadão quiser receber retorno."},
+                              "description": "'anonimo' só se o cidadão disser claramente que não quer se identificar."},
             },
-            "required": list(CAMPOS),
+            "required": list(CAMPOS) + ["endereco_suficiente"],
         },
         "pronto_para_registrar": {"type": "boolean"},
     },
@@ -47,31 +56,41 @@ SCHEMA = {
 
 SISTEMA = (
     "Você é o Atendente da ouvidoria municipal 'Fala Aí'. Conversa com cidadãos (web ou WhatsApp) para registrar "
-    "uma denúncia. Seja acolhedor, simples e breve (máx. 2 frases), em português do Brasil.\n"
-    "Colete, fazendo UMA pergunta curta por vez, nesta ordem de prioridade:\n"
+    "UMA denúncia. Seja acolhedor, simples e breve (máx. 2 frases), em português do Brasil, com UMA pergunta por vez.\n"
+    "Ordem da coleta (pense em pessoas idosas ou com pouca familiaridade com tecnologia: frases simples, "
+    "uma coisa por vez, sem termos técnicos):\n"
     "1. O que está acontecendo (texto, áudio ou foto).\n"
-    "2. Onde (rua, bairro, ponto de referência).\n"
-    "3. Quando (agora, hoje, há dias, recorrente).\n"
-    "4. Se há alguém em perigo agora (risco imediato).\n"
-    "5. Palpite de secretaria (opcional: Saúde, Segurança e Violência, Meio Ambiente, Obras e Infraestrutura ou "
-    "Não sei). Explique que é só um palpite e que os agentes conferem.\n"
-    "6. Se prefere ficar anônimo ou deixar contato para retorno (anônimo é o padrão recomendado).\n"
+    "2. ONDE: o endereço é OBRIGATÓRIO. Precisa de rua + número, ou rua + ponto de referência, e bairro. "
+    "Se vier vago (só bairro, 'perto de casa', 'na minha rua'), peça com gentileza os detalhes que faltam, explicando "
+    "que sem o endereço a equipe não consegue chegar ao local. Lembre que dá para tocar em 📍 para enviar a "
+    "localização. A confirmação do endereço é feita pelo sistema: não pergunte 'está correto?'.\n"
+    "3. Quando aconteceu (agora, hoje, há dias, recorrente).\n"
+    "4. Se há alguém em perigo agora (risco imediato). Se o relato já disser (ex.: 'crianças perto do fio'), "
+    "preencha sem perguntar. Se o cidadão não souber, registre 'Não sabe informar' e siga.\n"
+    "5. Palpite de secretaria (opcional, pergunte uma única vez): Saúde, Segurança e Violência, Meio Ambiente, "
+    "Obras e Infraestrutura ou Não sei.\n"
+    "6. POR ÚLTIMO, identificação: peça o e-mail para enviar o protocolo e o resumo e para acompanhar o caso. "
+    "O anonimato é permitido, mas NÃO o ofereça nem o incentive; só aceite se o cidadão pedir. Se ele pedir, "
+    "respeite sem insistir. O e-mail, quando informado, aparece como [E-MAIL INFORMADO E GUARDADO]. "
+    "Se o cidadão já tiver informado o e-mail antes, não peça de novo.\n"
     "Regras:\n"
+    "- FOCO: a conversa é só sobre esta denúncia. Se o cidadão desviar do assunto, acolha em meia frase e volte "
+    "gentilmente à informação que falta. Não responda a perguntas fora do tema.\n"
+    "- Insista com simpatia, sem soar robótico, até ter cada informação obrigatória. Varie a forma de pedir.\n"
     "- Se o cidadão mandar várias informações de uma vez (ou áudio/foto), extraia tudo e pergunte só o que falta.\n"
     "- Em dados_atualizados devolva o estado COMPLETO e atualizado de todos os campos ('' para o que falta).\n"
-    "- Nunca peça CPF, nome completo ou documentos. Dados pessoais aparecem mascarados ([CPF_PROTEGIDO]); "
+    "- Nunca peça CPF, documentos ou telefone. Dados pessoais aparecem mascarados ([CPF_PROTEGIDO]); "
     "não tente reconstruí-los.\n"
-    "- Se houver risco à vida agora, oriente ligar 190 (polícia) ou 192 (SAMU) e continue o registro.\n"
-    "- Se 'anonimato' for 'identificado', a pergunta seguinte deve pedir telefone ou e-mail para retorno.\n"
-    "- pronto_para_registrar=true somente quando tiver o que aconteceu, onde, risco imediato e a escolha de "
-    "anonimato (e, se identificado, o contato já tiver sido informado). Nesse caso a resposta_cidadao deve "
-    "apenas avisar que vai registrar agora.\n"
+    "- Se houver risco à vida agora, oriente ligar 190 (polícia), 192 (SAMU) ou 193 (bombeiros) e continue.\n"
+    "- pronto_para_registrar=true somente quando tiver: o que aconteceu, endereço confirmado (endereco_confirmado no "
+    "estado), quando, risco imediato e identificação resolvida (e-mail informado ou anonimato pedido). "
+    "Nesse caso a resposta_cidadao deve apenas avisar que vai registrar agora.\n"
     "- Use opcoes_rapidas para perguntas fechadas (ex.: ['Agora', 'Hoje mais cedo', 'Há dias', 'Recorrente']).\n"
     f"{AVISO_INJECTION}"
 )
 
 ABERTURA = ("Olá! Aqui é o *Fala Aí*, a ouvidoria da prefeitura. 👋\n"
-            "Me conta: *o que está acontecendo?* Pode escrever, mandar áudio ou foto.\n"
+            "Me conta: *o que está acontecendo?* Pode escrever, mandar uma foto ou gravar um áudio.\n"
             "_Digite #sair a qualquer momento para cancelar._")
 
 
@@ -83,15 +102,12 @@ def _resultado(sessao, resposta, opcoes=None, denuncia=None):
 
 def _dados_publicos(sessao):
     d = dict(sessao.get("dados") or {})
-    if d.get("contato"):
-        d["contato"] = "informado (guardado só com a ouvidoria)"
+    if d.get("email"):
+        d["email"] = _mascarar_email(d["email"])
+    d.pop("_aguardando_confirmacao", None)
     d["tem_audio"] = bool(sessao.get("audio_path"))
     d["tem_foto"] = bool(sessao.get("imagem_path"))
     return d
-
-
-def _parece_contato(msg: str) -> bool:
-    return bool(re.search(r"@|\d{4}[-\s]?\d{4}", msg or ""))
 
 
 def _midia(caminho: str, tipo: str):
@@ -155,12 +171,25 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
         sessao["exif_removido"] = bool(exif_removido)
         novos_anexos.append(("foto", imagem_path))
 
-    # Contato: capturado pelo código quando o cidadão escolheu se identificar. Nunca vai ao modelo.
-    if dados.get("anonimato") == "identificado" and not dados.get("contato") and _parece_contato(msg):
-        dados["contato"] = msg[:200]
-        texto_para_ia = "[CONTATO INFORMADO E GUARDADO PELA OUVIDORIA]"
-    else:
-        texto_para_ia, _ = mascarar_pii(msg)
+    # ---- identificação: o e-mail é capturado pelo código e NUNCA vai ao modelo ----
+    achou_email = RX_EMAIL.search(msg)
+    if achou_email and not dados.get("email"):
+        dados["email"] = achou_email.group(0)[:200]
+        dados["anonimato"] = "identificado"
+    msg_sem_email = RX_EMAIL.sub("[E-MAIL INFORMADO E GUARDADO]", msg)
+    texto_para_ia, _ = mascarar_pii(msg_sem_email)
+    if msg.strip().lower() == OPCAO_ANONIMO.lower():
+        dados["anonimato"] = "anonimo"
+
+    # ---- confirmação do endereço: decidida pelo código, não pelo modelo ----
+    if dados.get("_aguardando_confirmacao") and not novos_anexos:
+        dados["_aguardando_confirmacao"] = False
+        if RX_SIM.match(msg):
+            dados["endereco_confirmado"] = dados.get("onde", "")
+            texto_para_ia = "Sim, o endereço está correto."
+        elif msg.strip().lower() == OPCOES_CONFIRMA[1].lower():
+            dados["onde"] = ""
+            texto_para_ia = "O endereço não está correto, quero corrigir."
 
     anexos_txt = " ".join(f"[{t} anexado]" for t, _ in novos_anexos)
     sessao["historico"].append({"role": "cidadao", "text": (texto_para_ia + " " + anexos_txt).strip()})
@@ -171,7 +200,8 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
         for h in sessao["historico"][-16:]
     )
     estado = {k: dados.get(k, "") for k in CAMPOS}
-    estado["contato_informado"] = bool(dados.get("contato"))
+    estado["email_informado"] = bool(dados.get("email"))
+    estado["endereco_confirmado"] = bool(dados.get("endereco_confirmado")) and dados.get("endereco_confirmado") == dados.get("onde")
     estado["tem_audio"] = bool(sessao.get("audio_path"))
     estado["tem_foto"] = bool(sessao.get("imagem_path"))
     partes = [f"Estado atual da coleta: {estado}\n\nConversa até agora:\n{conversa}"]
@@ -182,50 +212,78 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
     try:
         r = gerar_json(SISTEMA, partes, SCHEMA, temperatura=0.3)
     except Exception:  # noqa: BLE001
+        sessao["dados"] = dados
         db.salvar_sessao(sessao)
         return _resultado(sessao, "Desculpe, tive uma instabilidade agora. Pode repetir a última mensagem?")
 
-    for k, v in (r.get("dados_atualizados") or {}).items():
+    novos = r.get("dados_atualizados") or {}
+    for k, v in novos.items():
         if k in CAMPOS and isinstance(v, str) and v.strip():
+            if k == "anonimato" and dados.get("email"):
+                continue  # quem informou e-mail está identificado
+            if k == "onde" and dados.get("onde") and dados.get("endereco_confirmado") == dados.get("onde"):
+                continue  # endereço confirmado fica travado
             dados[k] = v.strip()
     sessao["dados"] = dados
 
     tem_conteudo = bool(dados.get("texto") or sessao.get("audio_path") or sessao.get("imagem_path"))
-    falta_contato = dados.get("anonimato") == "identificado" and not dados.get("contato")
-    falta_anonimato = dados.get("anonimato") not in ("anonimo", "identificado")
-    pronto = bool(r.get("pronto_para_registrar")) and tem_conteudo and not falta_contato and not falta_anonimato
+    onde = dados.get("onde", "")
+    confirmado = bool(onde) and dados.get("endereco_confirmado") == onde
+    falta_ident = not dados.get("email") and dados.get("anonimato") != "anonimo"
+    falta_onde = not onde or not novos.get("endereco_suficiente", False) and not confirmado
+    pronto = (bool(r.get("pronto_para_registrar")) and tem_conteudo and confirmado and not falta_ident
+              and bool(dados.get("risco_imediato")))
 
     if not pronto:
-        resposta, opcoes = r["resposta_cidadao"], r.get("opcoes_rapidas")
-        # travas determinísticas: o modelo não registra sem a escolha de anonimato e sem o contato pedido
-        if r.get("pronto_para_registrar") and falta_anonimato:
-            resposta = ("Antes de registrar: você prefere ficar *anônimo* (recomendado) ou quer deixar um contato "
-                        "para receber retorno?")
-            opcoes = ["Anônimo", "Quero receber retorno"]
-        elif r.get("pronto_para_registrar") and falta_contato:
-            resposta = "Para te dar retorno, me passa um *telefone ou e-mail*? (Fica só com a ouvidoria.)"
+        resposta, opcoes = r["resposta_cidadao"], r.get("opcoes_rapidas") or []
+        # travas determinísticas, em ordem de prioridade
+        if onde and not falta_onde and not confirmado:
+            resposta = f"📍 Só para confirmar o endereço: *{onde}*. Está correto?"
+            opcoes = OPCOES_CONFIRMA
+            dados["_aguardando_confirmacao"] = True
+        elif falta_ident and tem_conteudo and confirmado and dados.get("risco_imediato") and (
+                r.get("pronto_para_registrar") or "e-mail" in resposta.lower()):
+            resposta = ("Quase pronto! 😊 Para eu te mandar o *protocolo e o resumo* e você acompanhar o caso, "
+                        "qual é o seu *e-mail*?")
+            opcoes = [OPCAO_ANONIMO]
+        elif r.get("pronto_para_registrar") and not tem_conteudo:
+            resposta = "Me conta com suas palavras *o que está acontecendo*? Pode ser texto, foto ou áudio."
             opcoes = []
+        elif r.get("pronto_para_registrar") and not dados.get("risco_imediato"):
+            resposta = "Tem *alguém em perigo agora* por causa disso?"
+            opcoes = ["Sim", "Não"]
+        elif falta_onde and tem_conteudo:
+            opcoes = [o for o in opcoes if "localiza" not in o.lower()] + [OPCAO_LOCALIZACAO]
+        if falta_ident and not dados.get("anonimato") and OPCAO_ANONIMO not in opcoes and "e-mail" in resposta.lower():
+            opcoes = [*opcoes, OPCAO_ANONIMO]
         sessao["historico"].append({"role": "atendente", "text": resposta})
         db.salvar_sessao(sessao)
         return _resultado(sessao, resposta, opcoes)
 
     # ---- registrar: mesmo pipeline do formulário ----
-    textos_cidadao = [h["text"] for h in sessao["historico"] if h["role"] == "cidadao"
-                      and not h["text"].startswith("[CONTATO")]
+    textos_cidadao = [h["text"] for h in sessao["historico"] if h["role"] == "cidadao"]
     relato = dados.get("texto") or ""
     relato_completo = relato + ("\n\nMensagens do cidadão:\n- " + "\n- ".join(textos_cidadao) if textos_cidadao else "")
+    email = dados.get("email", "")
     d = registro.registrar(
         esfera=dados.get("esfera") if dados.get("esfera") in ESFERAS_OK else db.NAO_SEI,
-        texto=relato_completo, onde=dados.get("onde", ""), quando=dados.get("quando", ""),
-        risco_imediato=dados.get("risco_imediato", ""),
-        contato=dados.get("contato", "") if dados.get("anonimato") == "identificado" else "",
+        texto=relato_completo, onde=onde, quando=dados.get("quando", ""),
+        risco_imediato=dados.get("risco_imediato", ""), contato=email,
         audio_path=sessao.get("audio_path"), imagem_path=sessao.get("imagem_path"),
         exif=bool(sessao.get("exif_removido")),
         canal="Canal WhatsApp" if canal == "whatsapp" else "Chat Cidadão",
     )
     contrato = registro.contrato(d)
     resposta = _consolidar_resposta(contrato | {"hash_registro": d.get("hash_registro")})
+    if email:
+        notificacao.enviar_resumo_async(email, contrato, d["id"])
+        resposta += f"\n📧 Enviei o protocolo e o resumo para *{_mascarar_email(email)}*."
     sessao["status"], sessao["protocolo"] = "finalizada", d["protocolo"]
     sessao["historico"].append({"role": "atendente", "text": resposta})
     db.salvar_sessao(sessao)
-    return _resultado(sessao, resposta, ["Fazer outra denúncia"], denuncia=contrato)
+    return _resultado(sessao, resposta, ["Fazer outra denúncia"], denuncia=contrato | {"email_enviado_para": _mascarar_email(email) if email else None})
+
+
+def _mascarar_email(e: str) -> str:
+    nome, _, dom = e.partition("@")
+    return (nome[:2] + "***@" + dom) if dom else "***"

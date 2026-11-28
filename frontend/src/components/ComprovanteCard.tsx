@@ -22,6 +22,7 @@ export default function ComprovanteCard({ d, onNova }: { d: Denuncia; onNova?: (
       {d.nivel_urgencia === "CRÍTICO" && (
         <p className="mt-2 text-sm font-medium text-red-700">⚠️ Se há risco à vida agora, ligue 190 (polícia) ou 192 (SAMU).</p>
       )}
+      {d.email_enviado_para && <p className="mt-2 text-sm text-teal-800">📧 Protocolo e resumo enviados para <b>{d.email_enviado_para}</b>.</p>}
       <p className="mt-2 break-all text-[11px] text-slate-500">SHA-256: {i?.hash_registro}</p>
       {onNova && (
         <button onClick={onNova} className="mt-3 w-full rounded-xl bg-teal-700 py-2 text-sm font-semibold text-white hover:bg-teal-800">

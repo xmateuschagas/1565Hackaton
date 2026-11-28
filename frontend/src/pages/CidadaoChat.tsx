@@ -8,7 +8,7 @@ import { api, auth, novoSessionId, postJson } from "../services/api";
 import type { RespostaAtendente } from "../types/ouvidoria";
 
 const CHAVE_SESSAO = "falaai.session";
-const BOAS_VINDAS = "Olá! Aqui é o *Fala Aí*, a ouvidoria da prefeitura. 👋\nMe conta: *o que está acontecendo?* Pode escrever, mandar foto ou gravar um áudio.\n_Você pode ficar anônimo. Digite #sair para cancelar._";
+const BOAS_VINDAS = "Olá! Aqui é o *Fala Aí*, a ouvidoria da prefeitura. 👋\nMe conta: *o que está acontecendo?* Pode escrever, mandar uma foto ou gravar um áudio.\n_Digite #sair a qualquer momento para cancelar._";
 
 function sessaoAtual(): string {
   try {
@@ -45,15 +45,33 @@ export default function CidadaoChat() {
     setPrevia(URL.createObjectURL(f));
   }
 
-  async function enviar(textoForcado?: string) {
+  function enviarLocalizacao() {
+    if (ocupado) return;
+    if (!navigator.geolocation) {
+      setMsgs((m) => [...m, { id: id(), autor: "agente", texto: "Seu aparelho não permite enviar a localização. Pode *digitar o endereço*? (rua, número ou ponto de referência, e bairro)" }]);
+      return;
+    }
+    setOcupado(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { setOcupado(false); enviar("", { lat: pos.coords.latitude, lon: pos.coords.longitude }); },
+      () => {
+        setOcupado(false);
+        setMsgs((m) => [...m, { id: id(), autor: "agente", texto: "Não consegui pegar a localização (talvez a permissão tenha sido negada). Pode *digitar o endereço*? (rua, número ou ponto de referência, e bairro)" }]);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+    );
+  }
+
+  async function enviar(textoForcado?: string, local?: { lat: number; lon: number }) {
     const t = (textoForcado ?? texto).trim();
-    if (ocupado || (!t && !foto && !audio)) return;
+    if (ocupado || (!t && !foto && !audio && !local)) return;
     const fd = new FormData();
     fd.set("session_id", sessao);
     fd.set("mensagem", t);
+    if (local) { fd.set("lat", String(local.lat)); fd.set("lon", String(local.lon)); }
     if (foto) fd.set("imagem", foto);
     if (audio) fd.set("audio", audio);
-    setMsgs((m) => [...m, { id: id(), autor: "cidadao", texto: t, anexos: foto || audio ? { foto: previa ?? undefined, audio: !!audio } : undefined }]);
+    setMsgs((m) => [...m, { id: id(), autor: "cidadao", texto: local ? "📍 Localização enviada" : t, anexos: foto || audio ? { foto: previa ?? undefined, audio: !!audio } : undefined }]);
     setTexto(""); setFoto(null); setPrevia(null); setAudio(null);
     setOcupado(true);
     try {
@@ -77,6 +95,7 @@ export default function CidadaoChat() {
 
   function opcao(o: string) {
     if (o === "Fazer outra denúncia") { novaConversa(); return; }
+    if (o.includes("localização")) { enviarLocalizacao(); return; }
     enviar(o);
   }
 
@@ -137,6 +156,8 @@ export default function CidadaoChat() {
           <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
             <button type="button" onClick={() => inputFoto.current?.click()} disabled={ocupado} aria-label="Anexar foto"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl hover:bg-slate-200 disabled:opacity-40">📷</button>
+            <button type="button" onClick={enviarLocalizacao} disabled={ocupado} aria-label="Enviar minha localização" title="Enviar minha localização"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl hover:bg-slate-200 disabled:opacity-40">📍</button>
             <input ref={inputFoto} type="file" accept="image/*" className="hidden" onChange={(e) => { escolherFoto(e.target.files?.[0]); e.target.value = ""; }} />
             <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={1} placeholder="Escreva sua mensagem…"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}

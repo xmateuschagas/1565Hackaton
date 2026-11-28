@@ -47,6 +47,7 @@ export interface Denuncia {
   tem_audio?: boolean;
   tem_foto?: boolean;
   trilha?: EventoTrilha[];
+  email_enviado_para?: string | null;
 }
 
 export interface RespostaAtendente {

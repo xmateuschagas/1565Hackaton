@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import atendente, db, orquestrador, registro, triagem
+from . import atendente, db, geo, orquestrador, registro, triagem
 from .security_integrity import (checar_credenciais, checar_segredo_webhook, criar_token_gestor,
                                  validar_token_gestor)
 
@@ -98,10 +98,15 @@ async def nova_denuncia(
 async def cidadao_chat(
     session_id: str = Form(...),
     mensagem: str = Form(""),
+    lat: float | None = Form(None),
+    lon: float | None = Form(None),
     audio: UploadFile | None = File(None),
     imagem: UploadFile | None = File(None),
 ):
     """Chat do cidadão (web): o Agente Atendente pergunta passo a passo e registra no fim."""
+    from starlette.concurrency import run_in_threadpool
+    if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
+        mensagem = await run_in_threadpool(geo.mensagem_localizacao, lat, lon)
     if not 8 <= len(session_id) <= 80:
         raise HTTPException(422, "session_id inválido")
     audio_path, _ = await _salvar(audio, "audio")

@@ -17,7 +17,7 @@ Orquestrador multiagente de denúncias municipais: o cidadão denuncia por texto
 
 ## Resumo da solução
 
-1. **Chat do cidadão** (celular, via QR Code, ou WhatsApp): o **Agente Atendente** conduz a conversa com uma pergunta curta por vez, extrai o que o cidadão já contou (texto, foto ou áudio) e só pergunta o que falta. Anônimo por padrão.
+1. **Chat do cidadão** (celular, via QR Code, ou WhatsApp): o **Agente Atendente** conduz a conversa com uma pergunta curta por vez, pensada também para pessoas idosas: primeiro o que aconteceu, depois o **endereço (obrigatório e confirmado; dá para enviar a localização pelo 📍)**, quando, risco e, por último, o e-mail para receber o protocolo e o resumo. O anonimato é possível quando o cidadão pede.
 2. **Blindagem na entrada:** CPF, CNPJ, telefone, e-mail e placa são mascarados antes de qualquer envio à IA; o EXIF (GPS, modelo do aparelho) é removido das fotos; o relato vai isolado em tags contra *prompt injection*.
 3. **Selo de integridade:** cada denúncia recebe SHA-256 encadeado ao registro anterior + assinatura HMAC-SHA256 com o segredo da prefeitura. O cidadão recebe um código de 12 dígitos para conferir; o painel recalcula o selo em tempo real.
 4. **Triagem multiagente:** agente especialista da secretaria escolhida → roteador semântico (se não for dele) → agente da secretaria de destino revisa e pode recusar.
@@ -58,6 +58,7 @@ Cidadão (chat web / WhatsApp) ──► Agente Atendente (coleta passo a passo,
 
 ## O que veio pronto
 
+- Geocodificação reversa da localização enviada pelo chat: OpenStreetMap Nominatim (API pública).
 - Bibliotecas: FastAPI, Uvicorn, python-multipart, google-genai, Pillow; ffmpeg no container. Frontend: React, React Router, Vite, TypeScript, Tailwind CSS.
 - Modelo: Google Gemini via API.
 - Infra da VPS (Docker Swarm + Traefik com certificado Cloudflare) já existia antes do evento.
@@ -89,6 +90,8 @@ Abra https://falaai.microtecon.com.br
 | `PREFEITURA_HMAC_SECRET` | segredo do selo HMAC e dos tokens do gestor. **Não troque** depois que houver denúncias: os selos antigos passariam a acusar violação |
 | `GESTOR_USER` / `GESTOR_PASS` | login do Painel do Gestor |
 | `WHATSAPP_WEBHOOK_SECRET` | segredo exigido no header `X-Webhook-Secret` do webhook |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | envio do protocolo e do resumo ao e-mail do cidadão identificado (opcional) |
+| `URL_PUBLICA` | link de consulta usado no e-mail |
 | `CONFIANCA_MINIMA` | abaixo disso a triagem pede revisão humana (padrão 0,6) |
 
 ## Rodar localmente
