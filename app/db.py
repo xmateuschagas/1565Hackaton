@@ -59,6 +59,18 @@ CREATE TABLE IF NOT EXISTS perfil_gestor (
     tom TEXT,
     atualizado_em TEXT
 );
+CREATE TABLE IF NOT EXISTS sessoes_chat (
+    session_id TEXT PRIMARY KEY,
+    canal TEXT NOT NULL,                  -- web | whatsapp
+    historico TEXT,                       -- JSON list
+    dados TEXT,                           -- JSON dict: esfera, texto, onde, quando, risco_imediato, contato
+    audio_path TEXT,
+    imagem_path TEXT,
+    exif_removido INTEGER DEFAULT 0,
+    status TEXT NOT NULL,                 -- coletando | finalizada
+    protocolo TEXT,
+    atualizado_em TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS planos_acao (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     criado_em TEXT NOT NULL,
@@ -256,3 +268,52 @@ def decidir_plano(pid: int, status: str, quem: str, nota: str | None):
             (status, quem, agora(), nota, pid),
         )
     return obter_plano(pid)
+
+
+# ---------- sessões do chat do cidadão (web e WhatsApp) ----------
+
+SESSAO_EXPIRA_MIN = 30
+
+
+def _sessao_vazia(session_id: str, canal: str) -> dict:
+    return {"session_id": session_id, "canal": canal, "historico": [], "dados": {}, "audio_path": None,
+            "imagem_path": None, "exif_removido": False, "status": "coletando", "protocolo": None,
+            "atualizado_em": agora()}
+
+
+def obter_sessao(session_id: str, canal: str = "web") -> dict:
+    """Devolve a sessão; se estiver coletando e parada há mais de 30 min, recomeça do zero."""
+    with conn() as c:
+        r = c.execute("SELECT * FROM sessoes_chat WHERE session_id=?", (session_id,)).fetchone()
+    if r is None:
+        return _sessao_vazia(session_id, canal)
+    s = dict(r)
+    s["historico"] = json.loads(s["historico"] or "[]")
+    s["dados"] = json.loads(s["dados"] or "{}")
+    s["exif_removido"] = bool(s["exif_removido"])
+    if s["status"] == "coletando" and s["atualizado_em"] < desde(SESSAO_EXPIRA_MIN / 60):
+        resetar_sessao(session_id)
+        return _sessao_vazia(session_id, canal)
+    return s
+
+
+def salvar_sessao(s: dict) -> dict:
+    s["atualizado_em"] = agora()
+    with conn() as c:
+        c.execute(
+            "INSERT INTO sessoes_chat (session_id, canal, historico, dados, audio_path, imagem_path, exif_removido,"
+            " status, protocolo, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(session_id) DO UPDATE SET canal=excluded.canal, historico=excluded.historico,"
+            " dados=excluded.dados, audio_path=excluded.audio_path, imagem_path=excluded.imagem_path,"
+            " exif_removido=excluded.exif_removido, status=excluded.status, protocolo=excluded.protocolo,"
+            " atualizado_em=excluded.atualizado_em",
+            (s["session_id"], s["canal"], json.dumps(s["historico"], ensure_ascii=False),
+             json.dumps(s["dados"], ensure_ascii=False), s.get("audio_path"), s.get("imagem_path"),
+             int(bool(s.get("exif_removido"))), s["status"], s.get("protocolo"), s["atualizado_em"]),
+        )
+    return s
+
+
+def resetar_sessao(session_id: str):
+    with conn() as c:
+        c.execute("DELETE FROM sessoes_chat WHERE session_id=?", (session_id,))

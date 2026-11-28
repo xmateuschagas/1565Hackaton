@@ -1,16 +1,18 @@
 import os
-import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+import time
+from collections import defaultdict, deque
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import db, orquestrador, triagem
-from .security_integrity import formatar_codigo, mascarar_pii, remover_exif
+from . import atendente, db, orquestrador, registro, triagem
+from .security_integrity import (checar_credenciais, checar_segredo_webhook, criar_token_gestor,
+                                 validar_token_gestor)
 
-MAX_BYTES = 15 * 1024 * 1024
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Ouvidoria Inteligente — Orquestrador Multiagente de Denúncias")
@@ -21,20 +23,29 @@ def _startup():
     db.init()
 
 
-def _contrato(d: dict, verificar: bool = True) -> dict:
-    """Contrato JSON auditável: triagem + selo de integridade recalculado na hora."""
-    out = {k: d.get(k) for k in (
-        "protocolo", "status", "esfera_informada_cidadao", "esfera_final_roteada", "houve_reroteamento",
-        "motivo_roteamento", "esferas_alerta", "nivel_urgencia", "sintese_fatos", "localizacao_identificada",
-        "transcricao_audio", "descricao_imagem", "confianca", "motivo_revisao_humana", "onde", "quando",
-        "risco_imediato", "pii_mascarada", "exif_removido")}
-    out["timestamp_utc"] = d.get("criado_em")
-    out["relato_sanitizado_lgpd"] = d.get("relato_texto")
-    out["identificado"] = bool(d.get("contato"))
-    out["exif_removido"] = bool(d.get("exif_removido"))
-    if verificar:
-        out["integridade"] = db.verificar_integridade_registro(d)
-    return out
+_contrato = registro.contrato
+
+
+def exigir_gestor(authorization: str = Header("")) -> str:
+    """Dependência: exige Authorization: Bearer <token> válido do gestor."""
+    token = authorization[7:] if authorization.lower().startswith("bearer ") else ""
+    usuario = validar_token_gestor(token)
+    if not usuario:
+        raise HTTPException(401, "Login do gestor necessário", headers={"WWW-Authenticate": "Bearer"})
+    return usuario
+
+
+class Login(BaseModel):
+    usuario: str
+    senha: str
+
+
+@app.post("/api/auth/login")
+def login(c: Login):
+    if not checar_credenciais(c.usuario, c.senha):
+        time.sleep(1)  # freia força bruta
+        raise HTTPException(401, "Usuário ou senha inválidos")
+    return {"access_token": criar_token_gestor(c.usuario), "usuario": c.usuario}
 
 
 async def _salvar(arq: UploadFile | None, prefixo: str) -> tuple[str | None, bool]:
@@ -43,20 +54,10 @@ async def _salvar(arq: UploadFile | None, prefixo: str) -> tuple[str | None, boo
     dados = await arq.read()
     if not dados:
         return None, False
-    if len(dados) > MAX_BYTES:
-        raise HTTPException(413, "Arquivo maior que 15 MB")
-    ext = (Path(arq.filename).suffix or "").lower()[:6]
-    if not ext:
-        ext = ".webm" if prefixo == "audio" else ".jpg"
-    exif = False
-    if prefixo == "imagem":
-        limpo, exif = remover_exif(dados)
-        if limpo is not dados:
-            dados, ext = limpo, ".jpg"
-    caminho = os.path.join(db.UPLOAD_DIR, f"{prefixo}-{uuid.uuid4().hex}{ext}")
-    with open(caminho, "wb") as f:
-        f.write(dados)
-    return caminho, exif
+    try:
+        return registro.salvar_bytes(dados, prefixo, Path(arq.filename).suffix)
+    except ValueError as e:
+        raise HTTPException(413, str(e)) from e
 
 
 @app.get("/api/health")
@@ -87,30 +88,73 @@ async def nova_denuncia(
     imagem_path, exif = await _salvar(imagem, "imagem")
     if not texto.strip() and not audio_path and not imagem_path:
         raise HTTPException(422, "Envie pelo menos um relato, um áudio ou uma foto.")
-    # Blindagem LGPD: nada com CPF/telefone/e-mail/placa é gravado no relato nem enviado à IA
-    achados = []
-    limpos = {}
-    for k, v in (("texto", texto), ("onde", onde), ("quando", quando), ("risco_imediato", risco_imediato)):
-        limpos[k], a = mascarar_pii(v.strip()[:4000])
-        achados += [f"{k}: {x}" for x in a]
-    d = db.criar_denuncia(esfera, limpos["texto"], audio_path, imagem_path,
-                          onde=limpos["onde"], quando=limpos["quando"], risco_imediato=limpos["risco_imediato"],
-                          contato=contato.strip()[:200] or None, pii_mascarada=achados, exif_removido=int(exif))
-    db.log(d["id"], "Portal Cidadão", "denuncia_recebida",
-           {"esfera_informada": esfera, "anonima": not contato.strip(), "tem_audio": bool(audio_path),
-            "tem_foto": bool(imagem_path)})
-    db.log(d["id"], "Blindagem LGPD", "sanitizacao",
-           {"pii_mascarada": achados, "exif_removido": exif, "relato_isolado_em_tags": True})
-    db.log(d["id"], "Selo de Integridade", "registro_selado",
-           {"hash_anterior": d["hash_anterior"], "hash_registro": d["hash_registro"],
-            "codigo_verificacao": formatar_codigo(d["hash_registro"])})
     from starlette.concurrency import run_in_threadpool
-    d = await run_in_threadpool(triagem.processar, d["id"])
+    d = await run_in_threadpool(registro.registrar, esfera, texto, onde, quando, risco_imediato, contato,
+                                audio_path, imagem_path, exif)
     return _contrato(d)
 
 
+@app.post("/api/cidadao/chat")
+async def cidadao_chat(
+    session_id: str = Form(...),
+    mensagem: str = Form(""),
+    audio: UploadFile | None = File(None),
+    imagem: UploadFile | None = File(None),
+):
+    """Chat do cidadão (web): o Agente Atendente pergunta passo a passo e registra no fim."""
+    if not 8 <= len(session_id) <= 80:
+        raise HTTPException(422, "session_id inválido")
+    audio_path, _ = await _salvar(audio, "audio")
+    imagem_path, exif = await _salvar(imagem, "imagem")
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(atendente.conversar, "web:" + session_id, "web", mensagem[:4000],
+                                   audio_path, imagem_path, exif)
+
+
+class Reset(BaseModel):
+    session_id: str
+
+
+@app.post("/api/cidadao/chat/reset")
+def cidadao_reset(r: Reset):
+    db.resetar_sessao("web:" + r.session_id)
+    return {"ok": True}
+
+
+# ---------------- WhatsApp (ponte fina: o OpenBot repassa a mensagem e devolve a resposta) ----------------
+_wa_janela: dict[str, deque] = defaultdict(deque)
+WA_MAX_MSGS, WA_JANELA_S = 30, 600
+
+
+class MsgWhatsApp(BaseModel):
+    remetente: str = Field("", alias="from")
+    text: str = ""
+
+
+@app.post("/api/webhooks/whatsapp")
+async def webhook_whatsapp(m: MsgWhatsApp, x_webhook_secret: str = Header("")):
+    if not checar_segredo_webhook(x_webhook_secret):
+        raise HTTPException(401, "Segredo do webhook inválido")
+    remetente = (m.remetente or "").strip()
+    if not remetente or remetente.endswith("@g.us") or remetente.endswith("status@broadcast"):
+        return {"reply": "", "ignored": True}
+    # trava anti-abuso: no máximo 30 mensagens a cada 10 min por número
+    agora_s, janela = time.time(), _wa_janela[remetente]
+    while janela and janela[0] < agora_s - WA_JANELA_S:
+        janela.popleft()
+    if len(janela) >= WA_MAX_MSGS:
+        return {"reply": "Recebemos muitas mensagens seguidas. Aguarde alguns minutos e tente de novo.",
+                "finalizado": False, "protocolo": None, "codigo_verificacao": None}
+    janela.append(agora_s)
+    from starlette.concurrency import run_in_threadpool
+    r = await run_in_threadpool(atendente.conversar, f"wa:{remetente}", "whatsapp", (m.text or "")[:4000])
+    den = r.get("denuncia") or {}
+    return {"reply": r["resposta"], "finalizado": r["status"] == "finalizada", "protocolo": r.get("protocolo"),
+            "codigo_verificacao": (den.get("integridade") or {}).get("codigo_verificacao")}
+
+
 @app.get("/api/auditoria")
-def auditoria():
+def auditoria(_g: str = Depends(exigir_gestor)):
     """Recalcula o selo de TODOS os registros e confere cada elo da cadeia."""
     regs = sorted(db.listar_denuncias(), key=lambda d: d["id"])
     res = [{"protocolo": d["protocolo"], **db.verificar_integridade_registro(d)} for d in regs]
@@ -131,7 +175,7 @@ def verificar_codigo(codigo: str):
 
 
 @app.get("/api/denuncias")
-def listar(horas: float | None = None, status: str | None = None):
+def listar(horas: float | None = None, status: str | None = None, _g: str = Depends(exigir_gestor)):
     return [_contrato(d) | {"tem_audio": bool(d["audio_path"]), "tem_foto": bool(d["imagem_path"]), "criado_em": d["criado_em"]}
             for d in db.listar_denuncias(horas=horas, status=status)]
 
@@ -146,7 +190,9 @@ def detalhe(protocolo: str):
 
 
 @app.get("/api/denuncias/{protocolo}/midia/{tipo}")
-def midia(protocolo: str, tipo: str):
+def midia(protocolo: str, tipo: str, token: str = ""):
+    if not validar_token_gestor(token):
+        raise HTTPException(401, "Login do gestor necessário")
     d = db.obter_por_protocolo(protocolo)
     caminho = d and d.get({"audio": "audio_path", "foto": "imagem_path"}.get(tipo, ""))
     if not caminho or not os.path.exists(caminho):
@@ -162,11 +208,11 @@ class Decisao(BaseModel):
 
 
 @app.post("/api/denuncias/{protocolo}/decisao")
-def decidir(protocolo: str, dec: Decisao):
+def decidir(protocolo: str, dec: Decisao, g: str = Depends(exigir_gestor)):
     d = db.obter_por_protocolo(protocolo)
     if not d:
         raise HTTPException(404, "Protocolo não encontrado")
-    quem = dec.gestor or db.obter_perfil().get("nome") or "Gestor"
+    quem = dec.gestor or db.obter_perfil().get("nome") or g
     campos = {"status": "encaminhada"}
     if dec.acao == "reencaminhar":
         if dec.esfera not in db.ESFERAS:
@@ -189,8 +235,7 @@ class Chat(BaseModel):
 
 
 @app.post("/api/orquestrador")
-@app.post("/api/chat")
-async def chat(c: Chat):
+async def chat(c: Chat, _g: str = Depends(exigir_gestor)):
     from starlette.concurrency import run_in_threadpool
     try:
         return await run_in_threadpool(orquestrador.conversar, c.historico, c.mensagem)
@@ -199,7 +244,7 @@ async def chat(c: Chat):
 
 
 @app.get("/api/perfil")
-def perfil():
+def perfil(_g: str = Depends(exigir_gestor)):
     return db.obter_perfil()
 
 
@@ -210,14 +255,14 @@ class Perfil(BaseModel):
 
 
 @app.post("/api/perfil")
-def salvar_perfil(p: Perfil):
+def salvar_perfil(p: Perfil, _g: str = Depends(exigir_gestor)):
     if p.tom and p.tom not in ("executivo", "técnico", "direto"):
         raise HTTPException(422, "tom deve ser executivo, técnico ou direto")
     return db.salvar_perfil(p.nome, p.tom, p.cargo)
 
 
 @app.get("/api/planos")
-def planos():
+def planos(_g: str = Depends(exigir_gestor)):
     return db.listar_planos()
 
 
@@ -228,13 +273,25 @@ class DecisaoPlano(BaseModel):
 
 
 @app.post("/api/planos/{pid}/decisao")
-def decidir_plano(pid: int, dec: DecisaoPlano):
+def decidir_plano(pid: int, dec: DecisaoPlano, g: str = Depends(exigir_gestor)):
     if not db.obter_plano(pid):
         raise HTTPException(404)
-    quem = dec.gestor or db.obter_perfil().get("nome") or "Gestor"
+    quem = dec.gestor or db.obter_perfil().get("nome") or g
     p = db.decidir_plano(pid, "aprovado" if dec.aprovar else "rejeitado", quem, dec.nota)
     db.log(None, f"Gestor ({quem})", "plano_" + p["status"], {"plano_id": pid, "nota": dec.nota})
     return p
 
 
-app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+# ---------------- SPA (React) ----------------
+if (STATIC / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
+
+
+@app.get("/{caminho:path}", include_in_schema=False)
+def spa(caminho: str):
+    if caminho.startswith("api/"):
+        raise HTTPException(404)
+    alvo = (STATIC / caminho).resolve()
+    if caminho and alvo.is_file() and STATIC.resolve() in alvo.parents:
+        return FileResponse(alvo)
+    return FileResponse(STATIC / "index.html")

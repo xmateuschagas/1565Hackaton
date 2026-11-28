@@ -125,3 +125,56 @@ def verificar(d: dict, hash_do_anterior: str | None) -> dict:
         "assinatura_hmac": d.get("assinatura_hmac"),
         "codigo_verificacao": formatar_codigo(d["hash_registro"]),
     }
+
+
+# ---------------- Autenticação do gestor (sem dependências extras) ----------------
+import base64  # noqa: E402
+import time  # noqa: E402
+
+TOKEN_TTL_S = int(os.getenv("GESTOR_TOKEN_TTL_S", str(12 * 3600)))
+
+
+def _b64(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+def _unb64(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _chave_token() -> bytes:
+    # chave derivada: um token de gestor nunca é igual a uma assinatura de denúncia
+    return hmac.new(SEGREDO or b"dev", b"gestor-token-v1", hashlib.sha256).digest()
+
+
+def checar_credenciais(usuario: str, senha: str) -> bool:
+    u, p = os.getenv("GESTOR_USER", ""), os.getenv("GESTOR_PASS", "")
+    if not u or not p:
+        return False
+    ok_u = hmac.compare_digest(sha256(usuario or ""), sha256(u))
+    ok_p = hmac.compare_digest(sha256(senha or ""), sha256(p))
+    return ok_u and ok_p
+
+
+def criar_token_gestor(usuario: str) -> str:
+    corpo = _b64(json.dumps({"u": usuario, "exp": int(time.time()) + TOKEN_TTL_S}).encode())
+    assinatura = _b64(hmac.new(_chave_token(), corpo.encode(), hashlib.sha256).digest())
+    return f"{corpo}.{assinatura}"
+
+
+def validar_token_gestor(token: str) -> str | None:
+    """Devolve o usuário se o token for válido e não expirado."""
+    try:
+        corpo, assinatura = (token or "").split(".", 1)
+        esperada = _b64(hmac.new(_chave_token(), corpo.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(esperada, assinatura):
+            return None
+        dados = json.loads(_unb64(corpo))
+        return dados["u"] if dados.get("exp", 0) > time.time() else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def checar_segredo_webhook(recebido: str) -> bool:
+    esperado = os.getenv("WHATSAPP_WEBHOOK_SECRET", "")
+    return bool(esperado) and hmac.compare_digest(sha256(recebido or ""), sha256(esperado))
