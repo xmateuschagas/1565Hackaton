@@ -61,6 +61,11 @@ def _assinatura(tipo: str, protocolos: list[str], extra: str = "") -> str:
     return hashlib.sha256(f"{tipo}|{','.join(sorted(protocolos))}|{extra}".encode()).hexdigest()[:32]
 
 
+def _hora_brasilia(iso: str) -> str:
+    from zoneinfo import ZoneInfo
+    return datetime.fromisoformat(iso).astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%H:%M")
+
+
 def _minutos_desde(iso: str) -> float:
     return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds() / 60
 
@@ -77,7 +82,7 @@ def vigiar_prazos() -> list[dict]:
             "sla_critico", "CRÍTICO",
             f"{d['protocolo']}: caso crítico sem decisão há {int(espera)} min",
             f"{d.get('sintese_fatos') or 'Caso crítico'} ({d.get('localizacao_identificada') or 'local não informado'}). "
-            f"Está aguardando a sua decisão desde {d['criado_em'][11:16]} UTC.",
+            f"Aguardando decisão desde {_hora_brasilia(d['criado_em'])}.",
             f"Confirmar ou reencaminhar agora para {d.get('esfera_final_roteada')}.",
             [d["protocolo"]], _assinatura("sla", [d["protocolo"]]))
         if a:
