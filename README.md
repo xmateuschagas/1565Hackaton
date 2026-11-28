@@ -49,7 +49,7 @@ Cidadão ──► Blindagem LGPD + EXIF + tags ──► Selo SHA-256 encadeado
 - **Onde entra o humano:** confirmar ou corrigir encaminhamentos sinalizados; aprovar ou rejeitar planos de ação. Toda decisão (de agente ou de gestor) fica na tabela `eventos` e aparece na trilha de cada denúncia.
 - **Auditoria:** `GET /api/auditoria` recalcula todos os selos e cada elo da cadeia; `GET /api/verificar/{codigo}` confere o recibo do cidadão.
 - **Stack:** Python 3.12, FastAPI, SQLite (WAL), Google Gemini (`gemini-3.5-flash-lite`, com reserva `gemini-3.1-flash-lite`) via `google-genai`, Pillow, ffmpeg, HTML/JS puro, Docker Swarm + Traefik.
-- **Como a IA foi usada para construir:** o código foi escrito no dia com o Claude Code (Claude Opus) a partir do plano de ação do time; o time definiu a arquitetura, as regras de governança e revisou o resultado.
+- **Como a IA foi usada para construir:** o time usou um assistente de programação com IA para acelerar a escrita do código a partir do plano de ação do time; o time definiu a arquitetura, as regras de governança e os prompts dos agentes e revisou o resultado.
 
 ## O que veio pronto
 
