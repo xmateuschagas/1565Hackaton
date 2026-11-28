@@ -296,6 +296,8 @@ def conversar(session_id: str, canal: str, mensagem: str = "", audio_path: str |
     elif email:
         resposta += "\n📝 *Anote o protocolo e o código* acima. A ouvidoria pode te contatar pelo e-mail informado."
     sessao["status"], sessao["protocolo"] = "finalizada", d["protocolo"]
+    if canal == "whatsapp" and session_id.startswith("wa:"):
+        db.vincular_protocolo_whatsapp(d["protocolo"], session_id[3:])
     sessao["historico"].append({"role": "atendente", "text": resposta})
     db.salvar_sessao(sessao)
     return _resultado(sessao, resposta, ["Fazer outra denúncia"], denuncia=contrato | {"email_enviado_para": _mascarar_email(email) if enviado else None})

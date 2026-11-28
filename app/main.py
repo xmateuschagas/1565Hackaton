@@ -220,23 +220,13 @@ class Decisao(BaseModel):
 
 @app.post("/api/denuncias/{protocolo}/decisao")
 def decidir(protocolo: str, dec: Decisao, g: str = Depends(exigir_gestor)):
-    d = db.obter_por_protocolo(protocolo)
-    if not d:
-        raise HTTPException(404, "Protocolo não encontrado")
     quem = dec.gestor or db.obter_perfil().get("nome") or g
-    campos = {"status": "encaminhada"}
-    if dec.acao == "reencaminhar":
-        if dec.esfera not in db.ESFERAS:
-            raise HTTPException(422, "Esfera inválida")
-        campos |= {"esfera_final_roteada": dec.esfera,
-                   "houve_reroteamento": int(dec.esfera != d["esfera_informada_cidadao"]),
-                   "motivo_roteamento": f"Corrigido pelo gestor {quem}: {dec.nota or 'sem nota'}"}
-    elif dec.acao != "confirmar":
-        raise HTTPException(422, "acao deve ser 'confirmar' ou 'reencaminhar'")
-    db.atualizar_denuncia(d["id"], **campos)
-    db.log(d["id"], f"Gestor ({quem})", f"decisao_humana_{dec.acao}",
-           {"esfera_anterior": d["esfera_final_roteada"], "esfera_final": campos.get("esfera_final_roteada", d["esfera_final_roteada"]),
-            "nota": dec.nota})
+    try:
+        registro.decidir_denuncia(protocolo, dec.acao, dec.esfera, dec.nota, quem)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
     return detalhe(protocolo, "Bearer " + criar_token_gestor(g))
 
 
@@ -290,6 +280,11 @@ def decidir_plano(pid: int, dec: DecisaoPlano, g: str = Depends(exigir_gestor)):
     quem = dec.gestor or db.obter_perfil().get("nome") or g
     p = db.decidir_plano(pid, "aprovado" if dec.aprovar else "rejeitado", quem, dec.nota)
     db.log(None, f"Gestor ({quem})", "plano_" + p["status"], {"plano_id": pid, "nota": dec.nota})
+    if p["status"] == "aprovado":
+        for prot in p.get("protocolos") or []:
+            whatsapp_waha.notificar_cidadao(
+                prot, f"✅ *Providência definida para a sua denúncia {prot}*\nA prefeitura aprovou o plano: "
+                      f"_{p['titulo']}_.\nAcompanhe: https://falaai.microtecon.com.br")
     return p
 
 

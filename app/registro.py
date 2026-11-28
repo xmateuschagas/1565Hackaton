@@ -70,9 +70,41 @@ def registrar(esfera: str, texto: str = "", onde: str = "", quando: str = "", ri
            {"hash_anterior": d["hash_anterior"], "hash_registro": d["hash_registro"],
             "codigo_verificacao": formatar_codigo(d["hash_registro"])})
     d = triagem.processar(d["id"])
-    from . import sentinela
+    from . import sentinela, whatsapp_waha
+    if d.get("status") == "aguardando_gestor":
+        whatsapp_waha.notificar_gestores(
+            f"🚨 *Novo caso para sua decisão*\n*{d['protocolo']}* · {d.get('nivel_urgencia')} · {d.get('esfera_final_roteada')}\n"
+            f"{d.get('sintese_fatos') or ''}\n📍 {d.get('localizacao_identificada') or d.get('onde') or '-'}\n"
+            f"_Motivo:_ {d.get('motivo_revisao_humana')}\n\nResponda *confirmar {d['protocolo']}* ou "
+            f"*reencaminhar {d['protocolo']} para <secretaria>*.")
     sentinela.disparar(f"nova denúncia {d['protocolo']}")
     return d
+
+
+def decidir_denuncia(protocolo: str, acao: str, esfera: str | None, nota: str | None, quem: str) -> dict:
+    """Decisão humana do gestor (painel ou WhatsApp). Registra na trilha e avisa o cidadão."""
+    d = db.obter_por_protocolo(protocolo)
+    if not d:
+        raise LookupError("Protocolo não encontrado")
+    campos = {"status": "encaminhada"}
+    if acao == "reencaminhar":
+        if esfera not in db.ESFERAS:
+            raise ValueError("Esfera inválida")
+        campos |= {"esfera_final_roteada": esfera,
+                   "houve_reroteamento": int(esfera != d["esfera_informada_cidadao"]),
+                   "motivo_roteamento": f"Corrigido pelo gestor {quem}: {nota or 'sem nota'}"}
+    elif acao != "confirmar":
+        raise ValueError("acao deve ser 'confirmar' ou 'reencaminhar'")
+    db.atualizar_denuncia(d["id"], **campos)
+    db.log(d["id"], f"Gestor ({quem})", f"decisao_humana_{acao}",
+           {"esfera_anterior": d["esfera_final_roteada"],
+            "esfera_final": campos.get("esfera_final_roteada", d["esfera_final_roteada"]), "nota": nota})
+    from . import whatsapp_waha
+    sec = campos.get("esfera_final_roteada", d["esfera_final_roteada"])
+    whatsapp_waha.notificar_cidadao(
+        protocolo, f"📢 *Atualização da sua denúncia {protocolo}*\nO gestor da ouvidoria analisou o caso e ele segue "
+                   f"com a secretaria de *{sec}*.\nAcompanhe: https://falaai.microtecon.com.br")
+    return db.obter_por_protocolo(protocolo)
 
 
 def linha_do_tempo(d: dict) -> list[dict]:

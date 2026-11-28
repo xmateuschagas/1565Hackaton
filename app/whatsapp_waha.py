@@ -1,7 +1,9 @@
 """Canal WhatsApp via WAHA (conector auto-hospedado, isolado na rede interna do Fala Aí).
 
-Travas de segurança para uso com número pessoal:
-- só entra no fluxo quem mandar #falaai ou #ouvidoria (conversas pessoais são ignoradas);
+O número é dedicado à ouvidoria: qualquer mensagem privada inicia o atendimento (sem gatilho).
+O gestor entra com "#gestor <senha>" e passa a falar com o Orquestrador e receber avisos automáticos.
+
+Travas de segurança:
 - grupos, status, canais e mensagens enviadas pelo próprio número são ignorados;
 - limite de mensagens por número; #sair encerra.
 """
@@ -14,7 +16,8 @@ import time
 import urllib.request
 from collections import defaultdict, deque
 
-from . import atendente, db, geo, registro
+from . import atendente, db, geo, orquestrador, registro
+from .security_integrity import checar_credenciais
 
 log = logging.getLogger("whatsapp")
 WAHA_URL = os.getenv("WAHA_URL", "http://waha:3000").rstrip("/")
@@ -44,7 +47,7 @@ def _formatar(r: dict) -> str:
     if ops:
         texto += "\n\n_Responda:_ " + " · ".join(f"*{o}*" for o in ops)
     if r.get("status") == "finalizada":
-        texto += "\n\nPara consultar o andamento: https://falaai.microtecon.com.br\nPara uma nova denúncia, mande *#falaai*."
+        texto += "\n\nPara consultar o andamento: https://falaai.microtecon.com.br\nPara uma nova denúncia, é só mandar outra mensagem."
     return texto
 
 
@@ -68,17 +71,101 @@ def _baixar_midia(payload: dict) -> tuple[str | None, str | None, bool]:
     return None, None, False
 
 
+def ativo() -> bool:
+    return bool(os.getenv("WAHA_API_KEY"))
+
+
+def _seguro(fn, *a):
+    if not ativo():
+        return
+    try:
+        fn(*a)
+    except Exception as e:  # noqa: BLE001
+        log.warning("whatsapp: falha ao enviar aviso: %s", e)
+
+
+def notificar_gestores(texto: str):
+    """Mensagem automática para todos os gestores que entraram pelo WhatsApp."""
+    def _go():
+        for chat in db.gestores_whatsapp():
+            _seguro(enviar_texto, chat, texto)
+    threading.Thread(target=_go, daemon=True).start()
+
+
+def notificar_cidadao(protocolo: str, texto: str):
+    """Mensagem automática ao cidadão que fez a denúncia pelo WhatsApp."""
+    chat = db.chat_do_protocolo(protocolo)
+    if chat:
+        threading.Thread(target=_seguro, args=(enviar_texto, chat, texto), daemon=True).start()
+
+
+# ---------------- modo gestor ----------------
+_hist_gestor: dict[str, list] = defaultdict(list)
+RX_DECISAO = re.compile(r"^(confirmar|reencaminhar)\s+(DEN-\d{4}-\d{4})(?:\s+para\s+(.+))?$", re.I)
+AJUDA_GESTOR = ("👔 *Modo gestor ativo.* Você vai receber aqui os casos críticos e os alertas do Agente Sentinela.\n"
+                "Comandos:\n• *briefing* — panorama das últimas 24h\n• *pendentes* — o que depende de você\n"
+                "• *confirmar DEN-2026-0001*\n• *reencaminhar DEN-2026-0001 para Meio Ambiente*\n"
+                "• qualquer pergunta em linguagem natural\n• *#sairgestor* — sair do modo gestor")
+
+
+def _md_whats(t: str) -> str:
+    t = re.sub(r"\*\*(.+?)\*\*", r"*\1*", t)
+    t = re.sub(r"^#{1,3}\s*(.+)$", r"*\1*", t, flags=re.M)
+    return re.sub(r"^\s*[-*]\s+", "• ", t, flags=re.M)[:3800]
+
+
+def _gestor(chat: str, texto: str):
+    baixo = texto.lower().strip()
+    if baixo in ("#sairgestor", "#sair gestor"):
+        db.remover_gestor_whatsapp(chat)
+        return enviar_texto(chat, "Você saiu do modo gestor. 👋")
+    m = RX_DECISAO.match(texto.strip())
+    if m:
+        acao, prot, destino = m.group(1).lower(), m.group(2).upper(), (m.group(3) or "").strip()
+        esfera = next((e for e in db.ESFERAS if destino and destino.lower() in e.lower()), None)
+        quem = (db.obter_perfil().get("nome") or "Gestor") + " via WhatsApp"
+        try:
+            d = registro.decidir_denuncia(prot, acao, esfera, "decidido pelo WhatsApp", quem)
+            return enviar_texto(chat, f"✅ Registrado: *{prot}* segue com *{d['esfera_final_roteada']}*. "
+                                      "O cidadão foi avisado (se veio pelo WhatsApp).")
+        except (LookupError, ValueError) as e:
+            return enviar_texto(chat, f"Não consegui: {e}. Ex.: *reencaminhar {prot} para Meio Ambiente*")
+    pedido = {"briefing": "Me dê o briefing das últimas 24h, ranqueado por criticidade, com o plano de ação.",
+              "pendentes": "Quais casos estão esperando a minha decisão e por quê?"}.get(baixo, texto)
+    r = orquestrador.conversar(_hist_gestor[chat][-10:], pedido)
+    _hist_gestor[chat] += [{"role": "user", "text": pedido}, {"role": "model", "text": r["resposta"]}]
+    ferr = sorted({f["ferramenta"] for f in r["ferramentas"]})
+    enviar_texto(chat, _md_whats(r["resposta"]) + (f"\n\n_🔧 consultei: {', '.join(ferr)}_" if ferr else ""))
+
+
 def processar(evento: dict):
     p = evento.get("payload") or {}
     chat = p.get("from") or ""
     if p.get("fromMe") or not chat or chat.endswith(("@g.us", "@broadcast", "@newsletter")):
         return
     texto = (p.get("body") or "").strip()
+
+    # ---- entrada e uso do modo gestor ----
+    if texto.lower().startswith("#gestor"):
+        senha = texto[7:].strip()
+        if checar_credenciais(os.getenv("GESTOR_USER", ""), senha):
+            db.registrar_gestor_whatsapp(chat, os.getenv("GESTOR_USER", "gestor"))
+            db.log(None, "Canal WhatsApp", "gestor_entrou", {"chat": chat[-8:]})
+            enviar_texto(chat, AJUDA_GESTOR)
+        else:
+            time.sleep(1)
+            enviar_texto(chat, "Senha inválida. Use: *#gestor <senha>*")
+        return
+    if chat in db.gestores_whatsapp():
+        try:
+            _gestor(chat, texto)
+        except Exception as e:  # noqa: BLE001
+            log.warning("whatsapp gestor: %s", e)
+            enviar_texto(chat, "Tive uma instabilidade agora. Pode repetir?")
+        return
+
+    # ---- cidadão: qualquer mensagem privada inicia o atendimento ----
     sid = f"wa:{chat}"
-    sessao = db.obter_sessao(sid, "whatsapp")
-    ativa = sessao["status"] == "coletando" and bool(sessao["historico"])
-    if not ativa and not GATILHO.search(texto):
-        return  # conversa pessoal do dono do número: não é com a ouvidoria
     agora_s, j = time.time(), _janela[chat]
     while j and j[0] < agora_s - JANELA_S:
         j.popleft()

@@ -86,6 +86,15 @@ CREATE TABLE IF NOT EXISTS alertas (
     decidido_em TEXT,
     nota_gestor TEXT
 );
+CREATE TABLE IF NOT EXISTS protocolos_whatsapp (
+    protocolo TEXT PRIMARY KEY,
+    chat_id TEXT NOT NULL                 -- fica fora da trilha de auditoria e da IA
+);
+CREATE TABLE IF NOT EXISTS gestores_whatsapp (
+    chat_id TEXT PRIMARY KEY,
+    usuario TEXT,
+    criado_em TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS planos_acao (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     criado_em TEXT NOT NULL,
@@ -369,3 +378,36 @@ def decidir_alerta(aid: int, status: str, quem: str, nota: str | None):
         c.execute("UPDATE alertas SET status=?, decidido_por=?, decidido_em=?, nota_gestor=? WHERE id=?",
                   (status, quem, agora(), nota, aid))
     return obter_alerta(aid)
+
+
+# ---------- gestores que entraram pelo WhatsApp ----------
+
+def registrar_gestor_whatsapp(chat_id: str, usuario: str):
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO gestores_whatsapp (chat_id, usuario, criado_em) VALUES (?, ?, ?)",
+                  (chat_id, usuario, agora()))
+
+
+def remover_gestor_whatsapp(chat_id: str):
+    with conn() as c:
+        c.execute("DELETE FROM gestores_whatsapp WHERE chat_id=?", (chat_id,))
+
+
+def gestores_whatsapp() -> list[str]:
+    with conn() as c:
+        return [r["chat_id"] for r in c.execute("SELECT chat_id FROM gestores_whatsapp").fetchall()]
+
+
+def vincular_protocolo_whatsapp(protocolo: str, chat_id: str):
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO protocolos_whatsapp (protocolo, chat_id) VALUES (?, ?)", (protocolo, chat_id))
+
+
+def chat_do_protocolo(protocolo: str) -> str | None:
+    """Chat de WhatsApp de onde veio a denúncia (para avisar o cidadão)."""
+    with conn() as c:
+        r = c.execute("SELECT chat_id FROM protocolos_whatsapp WHERE protocolo=?", (protocolo,)).fetchone()
+        if not r:  # denúncias anteriores a este vínculo
+            r = c.execute("SELECT substr(session_id, 4) AS chat_id FROM sessoes_chat WHERE protocolo=? AND canal='whatsapp'",
+                          (protocolo,)).fetchone()
+    return r["chat_id"] if r else None

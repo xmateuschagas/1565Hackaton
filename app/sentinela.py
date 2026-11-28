@@ -131,6 +131,11 @@ def rodar(motivo: str = "ronda") -> list[dict]:
             log.warning("sentinela: falha na análise de padrões: %s", e)
         if novos:
             db.log(None, AGENTE, "ronda", {"motivo": motivo, "alertas_novos": [a["id"] for a in novos]})
+            from . import whatsapp_waha
+            for a in novos:
+                whatsapp_waha.notificar_gestores(
+                    f"🛰️ *Alerta do Agente Sentinela* · {a['severidade']}\n*{a['titulo']}*\n{a['mensagem']}\n"
+                    f"_Sugestão:_ {a.get('acao_sugerida') or '-'}\nCasos: {', '.join(a.get('protocolos') or [])}")
         return novos
     finally:
         _lock.release()

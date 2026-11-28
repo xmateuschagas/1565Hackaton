@@ -76,7 +76,9 @@ Abra https://falaai.microtecon.com.br
 3. No fim aparece o **Comprovante Digital**: protocolo, código de verificação de 12 dígitos, **✔ Integridade Verificada** e o aviso **🔀 Reroteada** de Saúde para Segurança e Violência.
 4. Em **🔎 Consultar protocolo**, cole o código para conferir a denúncia.
 
-**Pelo WhatsApp:** mande **#falaai** para **(21) 92044-7795** (ou use o QR em `apresentacao/qr-whatsapp-falaai.png`). O mesmo Agente Atendente conduz a conversa; aceita texto, áudio, foto e localização. Se informar o e-mail no fim, o protocolo e o resumo chegam por e-mail.
+**Pelo WhatsApp:** mande qualquer mensagem para **(21) 92044-7795** (ou use o QR em `apresentacao/qr-whatsapp-falaai.png`). O mesmo Agente Atendente conduz a conversa; aceita texto, áudio, foto e localização. Se informar o e-mail no fim, o protocolo e o resumo chegam por e-mail. Quando o gestor decide sobre o caso, o cidadão **recebe um aviso automático** no WhatsApp.
+
+**Gestor pelo WhatsApp:** mande `#gestor <senha>` para o mesmo número. A partir daí o gestor recebe **automaticamente** os casos críticos e os alertas do Agente Sentinela, pede `briefing` ou `pendentes` ao Orquestrador e decide com `confirmar DEN-2026-0001` ou `reencaminhar DEN-2026-0001 para Meio Ambiente`. Tudo entra na trilha de auditoria.
 
 **Fluxo 2, gestor:** clique em **Área do Gestor** e entre com o acesso de demonstração (enviado aos jurados por canal privado).
 1. Em **Decisões pendentes** aparece o caso CRÍTICO: confirme ou reencaminhe (a decisão entra na trilha).
@@ -120,7 +122,7 @@ python scripts/massa_teste.py http://localhost:8000
 
 ## WhatsApp (conector WAHA auto-hospedado)
 
-O número de demonstração roda num conector WAHA próprio do Fala Aí, na rede interna do stack (sem porta pública, volume próprio). `app/whatsapp_waha.py` só entra no fluxo quando a mensagem contém `#falaai` ou `#ouvidoria`, ignora grupos, status e canais, limita mensagens por número e baixa áudio e foto para o mesmo pipeline. O gestor pareia o número em `/api/whatsapp/parear?token=…` (QR que se atualiza sozinho).
+O número de demonstração roda num conector WAHA próprio do Fala Aí, na rede interna do stack (sem porta pública, volume próprio). `app/whatsapp_waha.py` atende qualquer mensagem privada (o número é dedicado à ouvidoria), ignora grupos, status e canais, limita mensagens por número e baixa áudio e foto para o mesmo pipeline. O gestor pareia o número em `/api/whatsapp/parear?token=…` (QR que se atualiza sozinho).
 
 ## WhatsApp via OpenBot (ponte fina, alternativa)
 
