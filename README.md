@@ -131,6 +131,14 @@ docker compose up --build               # http://localhost:8000
 python scripts/massa_teste.py http://localhost:8000
 ```
 
+## Testes
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+São 26 testes que rodam sem rede, com o modelo simulado. Eles cobrem a máscara de dados pessoais, o detector de prompt injection, a remoção de EXIF, os tokens do gestor e o selo de integridade (alteração e exclusão de registros são detectadas, e mudanças da triagem não quebram o selo). Também testam as travas impostas aos agentes: o atendente não registra sem endereço confirmado nem sem a resposta sobre risco, não oferece lista de secretarias e não envia o e-mail ao modelo. Por fim, verificam que tentativas de manipulação vão para o gestor, que o Sentinela descarta alertas com protocolo inventado ou repetido e que as decisões do gestor ficam na trilha.
+
 ## WhatsApp
 
 O número roda num conector WAHA dentro do próprio stack, sem porta pública e com volume separado. O `app/whatsapp_waha.py` atende qualquer mensagem privada, ignora grupos, status e canais, limita a 30 mensagens a cada 10 minutos por número e mostra "digitando…" antes de responder. Para parear o número, o gestor abre `/api/whatsapp/parear?token=…`, que mostra o QR e atualiza sozinho.
