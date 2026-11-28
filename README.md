@@ -10,11 +10,21 @@ O cidadão conta o problema por texto, áudio ou foto, pelo site ou pelo WhatsAp
 
 ## O problema
 
-Quem sente a dor é o gestor da ouvidoria municipal e as secretarias que recebem os casos (Saúde, Segurança, Meio Ambiente, Obras). Do outro lado está o cidadão que denuncia e nunca sabe o que aconteceu com a denúncia.
+### Quem sente a dor
 
-As denúncias chegam por telefone, e-mail, formulário e WhatsApp, e muitas caem na secretaria errada, porque o cidadão não sabe de quem é a responsabilidade. Um servidor lê, escuta o áudio, olha a foto, reclassifica e repassa à mão. Um caso grave, como seringas jogadas ao lado de uma escola, espera na mesma fila de um pedido de poda. Dados pessoais circulam sem cuidado e ninguém consegue provar que o relato não foi mexido depois.
+O usuário principal é o coordenador de ouvidoria e triagem da Prefeitura do Rio: a equipe que recebe as demandas que chegam pelo 1746, pelo WhatsApp e pelas ouvidorias setoriais e precisa decidir para onde cada uma vai. Do outro lado está o cidadão carioca que relata um problema na rua e quase nunca sabe o que aconteceu depois.
 
-Cada denúncia mal encaminhada volta para a fila e leva dias para chegar a quem resolve. Enquanto isso, o risco continua na rua. O servidor perde horas por dia nessa triagem e o cidadão desiste de denunciar. O Fala Aí faz a triagem em segundos e guarda uma prova de que a denúncia continua igual à que foi enviada.
+### Como se resolve hoje
+
+O relato chega desestruturado: texto vago, áudio longo, foto sem contexto. E chega sem a secretaria certa, muitas vezes misturando o que é da prefeitura (Rioluz, SECONSERVA, Comlurb, SMS) com o que é de concessionária (Light, Águas do Rio, Naturgy). Um servidor lê ou escuta tudo, tenta entender o endereço, reclassifica e reencaminha à mão. Um caso grave, como fio energizado na calçada ou seringas ao lado de uma escola, espera na mesma fila de um pedido de poda.
+
+### Quanto isso custa
+
+Os números abaixo são uma estimativa operacional do time, feita para dimensionar o problema. Não são dados oficiais da prefeitura.
+
+- Ler ou ouvir, interpretar, conferir o endereço e despachar um chamado leva de 3 a 5 minutos. Numa fila de 500 chamados por dia, são de 25 a 41 horas de trabalho por dia só na triagem básica, o equivalente a 3 a 5 servidores dedicados.
+- Quando o chamado cai na secretaria errada, ou na prefeitura quando é da concessionária (um poste caído, que é da Light), o retrabalho atrasa de 2 a 5 dias a chegada a quem resolve. Enquanto isso, o risco continua na rua.
+- Com o Fala Aí, a triagem, a máscara de dados pessoais, o selo de integridade e o encaminhamento (ou o 0800 da concessionária entregue na hora ao cidadão) levam cerca de 15 segundos depois que a conversa termina. Nos nossos testes em produção, ficou entre 3 e 15 segundos por denúncia. O gestor passa a cuidar só do que precisa dele: casos críticos, discordâncias entre agentes e alertas do Sentinela.
 
 ## Como funciona
 
@@ -93,9 +103,21 @@ Abra https://falaai.microtecon.com.br, entre em "Fazer denúncia" (ou direto em 
 
 Responda às perguntas (os botões ajudam) e confirme o endereço. No fim aparece o comprovante com protocolo, código de verificação, selo de integridade, a secretaria que recebeu o caso e a linha do tempo. O CPF aparece mascarado no registro. Em "Consultar protocolo" dá para colar o código e ver o andamento.
 
+Um segundo exemplo, de um caso que não é da prefeitura:
+
+`Caiu um poste na Rua Barão de Mesquita 500, Tijuca, o bairro está sem luz e tem fio solto dando faísca na calçada.`
+
+O caso vai para Concessionária / Serviço Externo, com a Light como responsável, e fica crítico. O comprovante mostra em destaque o telefone da Light (0800 021 0196, WhatsApp (21) 99981-6059), a orientação de manter distância e ligar para os Bombeiros (193), e avisa que a denúncia ficou protocolada na ouvidoria para acompanhamento.
+
 Pelo WhatsApp, mande qualquer mensagem para (21) 92044-7795. A conversa é a mesma, com opções numeradas: basta responder 1 ou 2. Texto e localização funcionam; foto e áudio pelo WhatsApp ainda não foram testados com o conector.
 
-Para ver o lado do gestor, clique em "Área do Gestor" e use o acesso de demonstração enviado aos jurados em particular. Ali estão as decisões pendentes, os alertas do Sentinela, o briefing de 24h, os planos de ação para aprovar e o botão que audita todos os selos. O gestor também pode entrar pelo WhatsApp mandando `#gestor <senha>` para o mesmo número. A partir daí recebe os casos críticos e os alertas sem precisar abrir o painel, pede `briefing` ou `pendentes` e decide com `confirmar DEN-2026-0001` ou `reencaminhar DEN-2026-0001 para Meio Ambiente`. O cidadão que fez a denúncia pelo WhatsApp recebe o aviso da decisão.
+Para ver o lado do gestor, clique em "Área do Gestor" e use o acesso de demonstração enviado aos jurados em particular. Ali estão as decisões pendentes, os alertas do Sentinela, o briefing de 24h, os planos de ação para aprovar e o botão que audita todos os selos. Para rodar os testes automatizados, na raiz do repositório:
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+O gestor também pode entrar pelo WhatsApp mandando `#gestor <senha>` para o mesmo número. A partir daí recebe os casos críticos e os alertas sem precisar abrir o painel, pede `briefing` ou `pendentes` e decide com `confirmar DEN-2026-0001` ou `reencaminhar DEN-2026-0001 para Meio Ambiente`. O cidadão que fez a denúncia pelo WhatsApp recebe o aviso da decisão.
 
 ## Variáveis de ambiente
 
