@@ -26,7 +26,7 @@ O **Fala Aí** é uma ouvidoria municipal multiagente para o Rio de Janeiro. O c
 O usuário principal é o **coordenador de ouvidoria e triagem da Prefeitura do Rio**, responsável por receber demandas do 1746, WhatsApp e ouvidorias setoriais e distribuí-las aos órgãos certos. Na outra ponta está o **cidadão carioca** (inclusive idosos e pessoas com pouca familiaridade digital), que relata um problema na rua sem saber de quem é a competência e raramente descobre o que aconteceu com o pedido.
 
 ### Como se resolve hoje
-O relato chega desestruturado — texto vago, áudio longo, foto sem contexto — e frequentemente cai no órgão errado, misturando atribuições da Prefeitura (Rioluz, SECONSERVA, Comlurb, SMS) com concessionárias externas (Light, Águas do Rio, Naturgy). Um servidor lê ou escuta manualmente, valida o endereço, reclassifica e reencaminha. Casos graves (como fio energizado na calçada ou lixo hospitalar perto de escola) aguardam na mesma fila de uma solicitação comum, sem garantia técnica de que o relato original permaneceu íntegro.
+O relato chega desestruturado: texto vago, áudio longo, foto sem contexto — e frequentemente cai no órgão errado, misturando atribuições da Prefeitura (Rioluz, SECONSERVA, Comlurb, SMS) com concessionárias externas (Light, Águas do Rio, Naturgy). Um servidor lê ou escuta manualmente, valida o endereço, reclassifica e reencaminha. Casos graves (como fio energizado na calçada ou lixo hospitalar perto de escola) aguardam na mesma fila de uma solicitação comum, sem garantia técnica de que o relato original permaneceu íntegro.
 
 ### Quanto isso custa
 *(Estimativa operacional do time para dimensionar o problema; não são dados oficiais da prefeitura.)*
