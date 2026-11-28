@@ -1,0 +1,258 @@
+"""Camada de dados (SQLite). Tudo que os agentes decidem fica registrado aqui."""
+import json
+import os
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+
+DB_PATH = os.getenv("DB_PATH", "/app/dados/ouvidoria.db")
+UPLOAD_DIR = os.getenv("UPLOAD_DIR", "/app/dados/uploads")
+
+ESFERAS = ["Saúde", "Segurança e Violência", "Meio Ambiente", "Obras e Infraestrutura"]
+NAO_SEI = "Não sei"
+URGENCIAS = ["BAIXO", "MÉDIO", "ALTO", "CRÍTICO"]
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS denuncias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    protocolo TEXT UNIQUE,
+    criado_em TEXT NOT NULL,
+    status TEXT NOT NULL,                 -- processando | encaminhada | aguardando_gestor | erro
+    esfera_informada_cidadao TEXT NOT NULL,
+    esfera_final_roteada TEXT,
+    houve_reroteamento INTEGER DEFAULT 0,
+    motivo_roteamento TEXT,
+    esferas_alerta TEXT,                  -- JSON list
+    nivel_urgencia TEXT,
+    sintese_fatos TEXT,
+    localizacao_identificada TEXT,
+    relato_texto TEXT,
+    transcricao_audio TEXT,
+    descricao_imagem TEXT,
+    confianca REAL,
+    motivo_revisao_humana TEXT,
+    audio_path TEXT,
+    imagem_path TEXT,
+    onde TEXT,
+    quando TEXT,
+    risco_imediato TEXT,
+    contato TEXT,                         -- só se o cidadão quiser retorno; nunca vai para a IA
+    pii_mascarada TEXT,                   -- JSON list
+    exif_removido INTEGER DEFAULT 0,
+    hash_anterior TEXT,
+    hash_registro TEXT,
+    assinatura_hmac TEXT
+);
+CREATE TABLE IF NOT EXISTS eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    denuncia_id INTEGER,
+    criado_em TEXT NOT NULL,
+    agente TEXT NOT NULL,
+    acao TEXT NOT NULL,
+    detalhe TEXT                          -- JSON
+);
+CREATE TABLE IF NOT EXISTS perfil_gestor (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    nome TEXT,
+    cargo TEXT,
+    tom TEXT,
+    atualizado_em TEXT
+);
+CREATE TABLE IF NOT EXISTS planos_acao (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    criado_em TEXT NOT NULL,
+    status TEXT NOT NULL,                 -- rascunho | aprovado | rejeitado
+    titulo TEXT,
+    protocolos TEXT,                      -- JSON list
+    problema TEXT,
+    causa TEXT,
+    risco TEXT,
+    frentes TEXT,                         -- JSON list
+    decidido_por TEXT,
+    decidido_em TEXT,
+    nota_gestor TEXT
+);
+"""
+
+
+def agora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def desde(horas: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(hours=horas)).isoformat(timespec="seconds")
+
+
+def init():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    with conn() as c:
+        c.executescript(SCHEMA)
+
+
+@contextmanager
+def conn():
+    c = sqlite3.connect(DB_PATH, timeout=10)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    try:
+        yield c
+        c.commit()
+    finally:
+        c.close()
+
+
+def _row(r):
+    if r is None:
+        return None
+    d = dict(r)
+    for k in ("esferas_alerta", "protocolos", "frentes", "detalhe", "pii_mascarada"):
+        if k in d and d[k]:
+            try:
+                d[k] = json.loads(d[k])
+            except (TypeError, ValueError):
+                pass
+    if "houve_reroteamento" in d:
+        d["houve_reroteamento"] = bool(d["houve_reroteamento"])
+    return d
+
+
+# ---------- denúncias ----------
+
+_lock_cadeia = threading.Lock()
+
+
+def criar_denuncia(esfera: str, texto: str, audio_path: str | None, imagem_path: str | None, **extra) -> dict:
+    """Insere e sela a denúncia. O lock garante que dois registros não peguem o mesmo hash_anterior."""
+    from .security_integrity import GENESIS, selar
+    with _lock_cadeia, conn() as c:
+        ult = c.execute("SELECT hash_registro FROM denuncias WHERE hash_registro IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+        extra = {k: (json.dumps(v, ensure_ascii=False) if isinstance(v, list) else v) for k, v in extra.items()}
+        base = {"criado_em": agora(), "status": "processando", "esfera_informada_cidadao": esfera,
+                "relato_texto": texto, "audio_path": audio_path, "imagem_path": imagem_path,
+                "hash_anterior": ult["hash_registro"] if ult else GENESIS, **extra}
+        selo = selar(base)
+        base |= {"hash_registro": selo["hash_registro"], "assinatura_hmac": selo["assinatura_hmac"]}
+        cols = ", ".join(base)
+        cur = c.execute(f"INSERT INTO denuncias ({cols}) VALUES ({', '.join('?' * len(base))})", tuple(base.values()))
+        did = cur.lastrowid
+        protocolo = f"DEN-{datetime.now().year}-{did:04d}"
+        c.execute("UPDATE denuncias SET protocolo=? WHERE id=?", (protocolo, did))
+    return obter_denuncia(did)
+
+
+def hash_do_anterior(did: int) -> str:
+    from .security_integrity import GENESIS
+    with conn() as c:
+        r = c.execute("SELECT hash_registro FROM denuncias WHERE id < ? AND hash_registro IS NOT NULL ORDER BY id DESC LIMIT 1",
+                      (did,)).fetchone()
+    return r["hash_registro"] if r else GENESIS
+
+
+def verificar_integridade_registro(d: dict) -> dict:
+    from .security_integrity import verificar
+    return verificar(d, hash_do_anterior(d["id"]))
+
+
+def atualizar_denuncia(did: int, **campos):
+    if not campos:
+        return
+    for k in ("esferas_alerta",):
+        if k in campos and not isinstance(campos[k], str):
+            campos[k] = json.dumps(campos[k], ensure_ascii=False)
+    sets = ", ".join(f"{k}=?" for k in campos)
+    with conn() as c:
+        c.execute(f"UPDATE denuncias SET {sets} WHERE id=?", (*campos.values(), did))
+
+
+def obter_denuncia(did: int) -> dict | None:
+    with conn() as c:
+        return _row(c.execute("SELECT * FROM denuncias WHERE id=?", (did,)).fetchone())
+
+
+def obter_por_protocolo(protocolo: str) -> dict | None:
+    with conn() as c:
+        return _row(c.execute("SELECT * FROM denuncias WHERE protocolo=?", (protocolo.strip().upper(),)).fetchone())
+
+
+def listar_denuncias(horas: float | None = None, esfera: str | None = None, status: str | None = None) -> list[dict]:
+    q, p = "SELECT * FROM denuncias WHERE 1=1", []
+    if horas:
+        q += " AND criado_em >= ?"
+        p.append(desde(horas))
+    if esfera:
+        q += " AND esfera_final_roteada = ?"
+        p.append(esfera)
+    if status:
+        q += " AND status = ?"
+        p.append(status)
+    q += " ORDER BY id DESC"
+    with conn() as c:
+        return [_row(r) for r in c.execute(q, p).fetchall()]
+
+
+# ---------- trilha de auditoria ----------
+
+def log(did: int | None, agente: str, acao: str, detalhe=None):
+    with conn() as c:
+        c.execute(
+            "INSERT INTO eventos (denuncia_id, criado_em, agente, acao, detalhe) VALUES (?, ?, ?, ?, ?)",
+            (did, agora(), agente, acao, json.dumps(detalhe, ensure_ascii=False) if detalhe is not None else None),
+        )
+
+
+def eventos(did: int) -> list[dict]:
+    with conn() as c:
+        return [_row(r) for r in c.execute("SELECT * FROM eventos WHERE denuncia_id=? ORDER BY id", (did,)).fetchall()]
+
+
+# ---------- gestor ----------
+
+def obter_perfil() -> dict:
+    with conn() as c:
+        r = c.execute("SELECT * FROM perfil_gestor WHERE id=1").fetchone()
+    return _row(r) or {"nome": None, "cargo": None, "tom": None}
+
+
+def salvar_perfil(nome: str | None, tom: str | None, cargo: str | None = None):
+    atual = obter_perfil()
+    with conn() as c:
+        c.execute(
+            "INSERT INTO perfil_gestor (id, nome, cargo, tom, atualizado_em) VALUES (1, ?, ?, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET nome=excluded.nome, cargo=excluded.cargo, tom=excluded.tom,"
+            " atualizado_em=excluded.atualizado_em",
+            (nome or atual.get("nome"), cargo or atual.get("cargo"), tom or atual.get("tom"), agora()),
+        )
+    return obter_perfil()
+
+
+def criar_plano(titulo, protocolos, problema, causa, risco, frentes) -> dict:
+    with conn() as c:
+        cur = c.execute(
+            "INSERT INTO planos_acao (criado_em, status, titulo, protocolos, problema, causa, risco, frentes)"
+            " VALUES (?, 'rascunho', ?, ?, ?, ?, ?, ?)",
+            (agora(), titulo, json.dumps(protocolos, ensure_ascii=False), problema, causa, risco,
+             json.dumps(frentes, ensure_ascii=False)),
+        )
+        pid = cur.lastrowid
+    return obter_plano(pid)
+
+
+def obter_plano(pid: int) -> dict | None:
+    with conn() as c:
+        return _row(c.execute("SELECT * FROM planos_acao WHERE id=?", (pid,)).fetchone())
+
+
+def listar_planos() -> list[dict]:
+    with conn() as c:
+        return [_row(r) for r in c.execute("SELECT * FROM planos_acao ORDER BY id DESC").fetchall()]
+
+
+def decidir_plano(pid: int, status: str, quem: str, nota: str | None):
+    with conn() as c:
+        c.execute(
+            "UPDATE planos_acao SET status=?, decidido_por=?, decidido_em=?, nota_gestor=? WHERE id=?",
+            (status, quem, agora(), nota, pid),
+        )
+    return obter_plano(pid)
