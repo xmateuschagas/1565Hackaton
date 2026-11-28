@@ -2,8 +2,8 @@
 
 Orquestrador multiagente de denúncias municipais: o cidadão denuncia por texto, áudio ou foto; agentes de IA transcrevem, analisam, corrigem a secretaria e selam a evidência; o gestor decide com um analista de IA ao lado.
 
-- **Nome do time:** _(preencher)_
-- **Integrantes:** _(preencher)_
+- **Nome do time:** Fala Aí
+- **Integrantes:** Mateus Chagas, Tamyres Lopes, Tássia Nascimento e José Renan Freitas
 - **Trilha:** Aberta
 - **Deploy:** https://falaai.microtecon.com.br
 
@@ -13,7 +13,7 @@ Orquestrador multiagente de denúncias municipais: o cidadão denuncia por texto
 
 **Como se resolve hoje:** denúncias chegam por telefone, e-mail, formulário e WhatsApp, quase sempre na secretaria errada, porque o cidadão não sabe a quem compete o problema. Um servidor lê, ouve o áudio, olha a foto, reclassifica e repassa à mão. Casos graves (violência, resíduo hospitalar perto de escola) esperam na fila junto com pedidos de poda. Dados pessoais circulam sem controle e não há prova de que a denúncia não foi alterada depois.
 
-**Quanto custa:** cada reencaminhamento manual leva dias entre secretarias; um caso crítico triado errado custa vidas, e o tempo de triagem consome horas de servidor por dia. _(ajustar com números do time)_
+**Quanto custa:** cada denúncia na secretaria errada volta para a fila e espera dias até chegar a quem resolve; enquanto isso o risco continua na rua (seringas perto de escola, fio solto, violência). Servidores gastam horas por dia lendo, ouvindo áudios e reencaminhando manualmente, e o cidadão desiste de denunciar porque não sabe se alguém viu. O Fala Aí faz a triagem e o encaminhamento em segundos, com prova de que nada foi alterado.
 
 ## Resumo da solução
 
