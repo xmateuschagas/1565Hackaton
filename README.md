@@ -1,5 +1,13 @@
 # Fala Aí · Ouvidoria Inteligente
 
+## Demonstração · 54 segundos
+
+Veja um caso crítico sair do chat do cidadão, gerar um protocolo e aparecer na fila do gestor.
+
+[![Prévia animada da demonstração. Chat do cidadão, protocolo de um caso crítico e painel do gestor.](apresentacao/fala-ai-previa.gif)](apresentacao/fala-ai-demo.mp4)
+
+[**Abrir vídeo completo (MP4)**](apresentacao/fala-ai-demo.mp4)
+
 > **O cidadão não precisa saber qual secretaria resolve — nem se o problema é da Prefeitura ou da Light — e a prefeitura consegue provar criptograficamente que nenhuma denúncia foi alterada.**
 
 O **Fala Aí** é uma ouvidoria municipal multiagente para o Rio de Janeiro. O cidadão relata o problema por texto, áudio, foto ou localização pelo site ou pelo WhatsApp. Seis agentes de IA fazem a triagem, encaminham para o órgão correto (ou entregam na hora o 0800 da concessionária), protegem dados pessoais (LGPD), selam o registro com SHA-256 + HMAC e acionam o gestor apenas quando há risco ou decisão humana necessária. **Os agentes sugerem; o gestor decide.**
@@ -7,7 +15,6 @@ O **Fala Aí** é uma ouvidoria municipal multiagente para o Rio de Janeiro. O c
 - **Time:** Fala Aí
 - **Integrantes:** Mateus Chagas, Tamyres Lopes, Tássia Nascimento e José Renan Freitas
 - **Trilha:** Aberta
-- **Vídeo demo (54 s, produto real em produção):** [apresentacao/fala-ai-demo.mp4](apresentacao/fala-ai-demo.mp4)
 - **Produto no ar:** https://falaai.microtecon.com.br
   - Chat do cidadão: https://falaai.microtecon.com.br/denunciar
   - Painel do gestor: https://falaai.microtecon.com.br/painel
